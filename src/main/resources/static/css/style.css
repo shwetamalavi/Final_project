@@ -4448,3 +4448,626 @@ body.lang-kannada .font-semibold {
 
 
 
+
+/* ====================================================================
+   Student Forgot Password (Mobile OTP 4-Step Modal matching login.html)
+   ==================================================================== */
+.fp-modal-overlay {
+    position: fixed;
+    inset: 0;
+    z-index: 2500;
+    background: rgba(15, 23, 42, 0.55);
+    backdrop-filter: blur(4px);
+    display: none;
+    align-items: center;
+    justify-content: center;
+    padding: 1rem;
+}
+.fp-modal-overlay.open {
+    display: flex;
+}
+.fp-modal-card {
+    width: 100%;
+    max-width: 430px;
+    background: #ffffff;
+    border-radius: 26px;
+    padding: 1.75rem 1.7rem 1.6rem;
+    box-shadow: 0 24px 60px rgba(15, 23, 42, 0.25);
+    border: 1px solid #e2e8f0;
+    position: relative;
+    animation: scaleInCard 0.22s ease-out;
+}
+.fp-modal-close {
+    position: absolute;
+    top: 1rem;
+    right: 1.15rem;
+    background: #f1f5f9;
+    border: none;
+    width: 34px;
+    height: 34px;
+    border-radius: 50%;
+    font-size: 1.25rem;
+    line-height: 1;
+    color: #475569;
+    cursor: pointer;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+}
+.fp-modal-close:hover {
+    background: #e2e8f0;
+    color: #0f172a;
+}
+.fp-header {
+    text-align: center;
+    margin-bottom: 1.15rem;
+}
+.fp-avatar {
+    width: 54px;
+    height: 54px;
+    border-radius: 50%;
+    background: #eff6ff;
+    color: #0266cc;
+    font-size: 1.35rem;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    margin: 0 auto 0.7rem;
+}
+.fp-avatar.success {
+    background: #dcfce7;
+    color: #16a34a;
+}
+.fp-title {
+    margin: 0;
+    font-size: 1.25rem;
+    font-weight: 800;
+    color: #0f172a;
+    font-family: 'Outfit', 'Inter', sans-serif;
+}
+.fp-subtitle {
+    margin: 0.3rem 0 0;
+    font-size: 0.85rem;
+    color: #64748b;
+    line-height: 1.45;
+}
+.fp-steps-dots {
+    display: flex;
+    justify-content: center;
+    gap: 0.45rem;
+    margin-bottom: 1rem;
+}
+.fp-dot {
+    width: 24px;
+    height: 5px;
+    border-radius: 999px;
+    background: #e2e8f0;
+    transition: background 0.2s ease, width 0.2s ease;
+}
+.fp-dot.active {
+    background: #0266cc;
+    width: 34px;
+}
+.fp-dot.done {
+    background: #22c55e;
+}
+.fp-alert {
+    display: none;
+    padding: 0.65rem 0.85rem;
+    border-radius: 12px;
+    font-size: 0.83rem;
+    line-height: 1.4;
+    margin-bottom: 0.9rem;
+}
+.fp-alert.error {
+    display: block;
+    background: #fef2f2;
+    color: #991b1b;
+    border: 1px solid #fecaca;
+}
+.fp-alert.info {
+    display: block;
+    background: #eff6ff;
+    color: #1e40af;
+    border: 1px solid #bfdbfe;
+}
+.fp-alert.success {
+    display: block;
+    background: #f0fdf4;
+    color: #166534;
+    border: 1px solid #bbf7d0;
+}
+.fp-phone-group {
+    display: flex;
+    align-items: center;
+    border-radius: 9999px;
+    border: 1.5px solid #e2e8f0;
+    background: #ffffff;
+    height: 48px;
+    overflow: hidden;
+    margin-bottom: 0.85rem;
+}
+.fp-phone-prefix {
+    display: inline-flex;
+    align-items: center;
+    gap: 0.35rem;
+    background: #f1f5f9;
+    color: #0f172a;
+    font-weight: 700;
+    font-size: 0.92rem;
+    height: 100%;
+    padding: 0 0.95rem 0 1.1rem;
+    border-right: 1.5px solid #e2e8f0;
+    white-space: nowrap;
+}
+.fp-countdown-row {
+    display: flex;
+    justify-content: space-between;
+    align-items: center;
+    font-size: 0.82rem;
+    color: #475569;
+    margin: -0.25rem 0.35rem 0.95rem;
+}
+.fp-btn-secondary-pill {
+    width: 100%;
+    height: 44px;
+    border-radius: 9999px;
+    border: 1.5px solid #0266cc;
+    background: #ffffff;
+    color: #0266cc;
+    font-weight: 700;
+    font-size: 0.92rem;
+    cursor: pointer;
+    margin-top: 0.65rem;
+    transition: all 0.15s ease;
+}
+.fp-btn-secondary-pill:disabled {
+    border-color: #cbd5e1;
+    color: #94a3b8;
+    background: #f8fafc;
+    cursor: not-allowed;
+}
+.fp-btn-secondary-pill:not(:disabled):hover {
+    background: #eff6ff;
+}
+.fp-back-link {
+    display: inline-block;
+    margin-top: 0.75rem;
+    font-size: 0.82rem;
+    color: #64748b;
+    cursor: pointer;
+    background: transparent;
+    border: none;
+    padding: 0;
+}
+.fp-back-link:hover {
+    color: #0266cc;
+    text-decoration: underline;
+}
+
+/* ====================================================================
+   Student Profile Chip, Dropdown & Profile Panel
+   ==================================================================== */
+.student-chip-wrap {
+    position: relative;
+    display: inline-flex;
+    align-items: center;
+    font-family: 'Poppins', 'Inter', sans-serif;
+}
+
+.student-profile-chip {
+    display: inline-flex;
+    align-items: center;
+    gap: 0.5rem;
+    padding: 0.28rem 0.78rem 0.28rem 0.34rem;
+    background: #ffffff;
+    border: 2px solid #1E3A8A;
+    border-radius: 9999px;
+    cursor: pointer;
+    font-family: 'Poppins', 'Inter', sans-serif;
+    transition: all 0.16s ease;
+    box-shadow: 0 2px 8px rgba(30, 58, 138, 0.08);
+}
+
+.student-profile-chip:hover {
+    background: #F8FAFC;
+    box-shadow: 0 4px 12px rgba(30, 58, 138, 0.14);
+}
+
+.student-chip-avatar {
+    width: 30px;
+    height: 30px;
+    border-radius: 50%;
+    background: #1E3A8A;
+    color: #ffffff;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    font-size: 0.85rem;
+    font-weight: 700;
+    flex-shrink: 0;
+}
+
+.student-chip-name {
+    font-size: 0.88rem;
+    font-weight: 700;
+    color: #0F172A;
+    line-height: 1;
+}
+
+.student-chip-badge {
+    display: inline-flex;
+    align-items: center;
+    padding: 0.18rem 0.52rem;
+    border-radius: 9999px;
+    background: #DBEAFE;
+    color: #1E3A8A;
+    font-size: 0.65rem;
+    font-weight: 700;
+    letter-spacing: 0.04em;
+    line-height: 1.1;
+}
+
+.student-chip-caret {
+    font-size: 0.78rem;
+    color: #1E3A8A;
+    margin-left: 0.05rem;
+    line-height: 1;
+}
+
+.student-chip-dropdown {
+    position: absolute;
+    top: calc(100% + 0.55rem);
+    right: 0;
+    min-width: 220px;
+    background: #ffffff;
+    border-radius: 14px;
+    border: 1px solid #E2E8F0;
+    box-shadow: 0 14px 34px rgba(15, 23, 42, 0.14);
+    padding: 0.45rem;
+    display: none;
+    z-index: 2500;
+    font-family: 'Poppins', 'Inter', sans-serif;
+}
+
+.student-chip-dropdown.open {
+    display: block;
+    animation: studentDropdownFade 0.14s ease-out;
+}
+
+@keyframes studentDropdownFade {
+    from { opacity: 0; transform: translateY(-4px); }
+    to { opacity: 1; transform: translateY(0); }
+}
+
+.student-chip-item {
+    width: 100%;
+    display: flex;
+    align-items: center;
+    gap: 0.65rem;
+    padding: 0.6rem 0.8rem;
+    border: none;
+    background: transparent;
+    border-radius: 10px;
+    font-family: 'Poppins', 'Inter', sans-serif;
+    font-size: 0.88rem;
+    font-weight: 500;
+    color: #1E293B;
+    cursor: pointer;
+    text-align: left;
+    text-decoration: none;
+    transition: background-color 0.15s ease, color 0.15s ease;
+}
+
+.student-chip-item i {
+    width: 16px;
+    text-align: center;
+    font-size: 0.9rem;
+    color: #64748B;
+}
+
+.student-chip-item:hover {
+    background: #F1F5F9;
+    color: #1E3A8A;
+}
+
+.student-chip-item:hover i {
+    color: #1E3A8A;
+}
+
+.student-chip-item.active {
+    background: #EFF6FF;
+    color: #1E3A8A;
+    font-weight: 600;
+}
+
+.student-chip-item.active i {
+    color: #1E3A8A;
+}
+
+.student-chip-divider {
+    height: 1px;
+    background: #E2E8F0;
+    margin: 0.4rem 0.35rem;
+}
+
+.student-chip-logout {
+    color: #DC2626;
+    font-weight: 600;
+}
+
+.student-chip-logout i {
+    color: #DC2626;
+}
+
+.student-chip-logout:hover {
+    background: #FEF2F2;
+    color: #B91C1C;
+}
+
+.student-chip-logout:hover i {
+    color: #B91C1C;
+}
+
+/* Profile Panel Backdrop & Card */
+.student-profile-backdrop {
+    position: fixed;
+    inset: 0;
+    background: rgba(15, 23, 42, 0.45);
+    backdrop-filter: blur(3px);
+    display: none;
+    align-items: center;
+    justify-content: center;
+    padding: 1.25rem;
+    z-index: 3200;
+    font-family: 'Poppins', 'Inter', sans-serif;
+}
+
+.student-profile-backdrop.open {
+    display: flex;
+}
+
+.student-profile-panel {
+    width: 100%;
+    max-width: 440px;
+    max-height: 92vh;
+    overflow-y: auto;
+    background: #ffffff;
+    border-radius: 18px;
+    box-shadow: 0 22px 50px rgba(15, 23, 42, 0.22);
+    border: 1px solid #E2E8F0;
+    overflow-x: hidden;
+}
+
+.student-profile-header {
+    background: #1E3A8A;
+    color: #ffffff;
+    padding: 1.35rem 1.4rem;
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 1rem;
+}
+
+.student-profile-header-left {
+    display: flex;
+    align-items: center;
+    gap: 0.95rem;
+    min-width: 0;
+}
+
+.student-profile-avatar-lg {
+    width: 56px;
+    height: 56px;
+    border-radius: 50%;
+    background: #F59E0B;
+    color: #ffffff;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    font-size: 1.5rem;
+    font-weight: 700;
+    flex-shrink: 0;
+    box-shadow: 0 4px 12px rgba(0, 0, 0, 0.18);
+}
+
+.student-profile-name {
+    font-size: 1.18rem;
+    font-weight: 700;
+    color: #ffffff;
+    line-height: 1.25;
+    margin: 0;
+    word-break: break-word;
+}
+
+.student-profile-subtitle {
+    font-size: 0.84rem;
+    color: rgba(255, 255, 255, 0.84);
+    margin-top: 0.2rem;
+    font-weight: 400;
+}
+
+.student-profile-close {
+    width: 34px;
+    height: 34px;
+    border-radius: 50%;
+    border: none;
+    background: rgba(255, 255, 255, 0.14);
+    color: #ffffff;
+    font-size: 1rem;
+    cursor: pointer;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    flex-shrink: 0;
+    transition: background-color 0.15s ease;
+}
+
+.student-profile-close:hover {
+    background: rgba(255, 255, 255, 0.26);
+}
+
+.student-profile-body {
+    padding: 1.15rem 1.4rem 1.35rem;
+}
+
+.student-profile-section + .student-profile-section {
+    margin-top: 1.15rem;
+}
+
+.student-profile-section-title {
+    font-size: 0.78rem;
+    font-weight: 700;
+    text-transform: uppercase;
+    letter-spacing: 0.06em;
+    color: #1E3A8A;
+    margin-bottom: 0.35rem;
+}
+
+.student-profile-rows {
+    display: flex;
+    flex-direction: column;
+}
+
+.student-profile-row {
+    min-height: 40px;
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 0.9rem;
+    padding: 0.5rem 0;
+    border-bottom: 1px solid #E5E7EB;
+    font-size: 14.5px;
+}
+
+.student-profile-row:last-child {
+    border-bottom: none;
+}
+
+.student-profile-label {
+    color: #64748B;
+    font-weight: 500;
+    flex-shrink: 0;
+}
+
+.student-profile-value {
+    color: #1E3A8A;
+    font-weight: 700;
+    text-align: right;
+    word-break: break-word;
+}
+
+.student-profile-footer {
+    padding: 0 1.4rem 1.4rem;
+}
+
+.student-profile-edit-btn {
+    width: 100%;
+    height: 44px;
+    border: none;
+    border-radius: 12px;
+    background: #1E3A8A;
+    color: #ffffff;
+    font-family: 'Poppins', 'Inter', sans-serif;
+    font-size: 0.94rem;
+    font-weight: 700;
+    cursor: pointer;
+    transition: background-color 0.15s ease, transform 0.12s ease;
+}
+
+.student-profile-edit-btn:hover {
+    background: #172E6E;
+}
+
+.student-profile-edit-btn:active {
+    transform: translateY(1px);
+}
+
+.student-submodal-card {
+    width: 100%;
+    max-width: 420px;
+    background: #ffffff;
+    border-radius: 18px;
+    box-shadow: 0 22px 50px rgba(15, 23, 42, 0.22);
+    border: 1px solid #E2E8F0;
+    overflow: hidden;
+    font-family: 'Poppins', 'Inter', sans-serif;
+}
+
+.student-submodal-body {
+    padding: 1.25rem 1.4rem 1.4rem;
+}
+
+.student-submodal-field {
+    margin-bottom: 0.9rem;
+}
+
+.student-submodal-field label {
+    display: block;
+    font-size: 0.84rem;
+    font-weight: 600;
+    color: #334155;
+    margin-bottom: 0.35rem;
+}
+
+.student-submodal-field input {
+    width: 100%;
+    height: 42px;
+    padding: 0 0.9rem;
+    border: 1.5px solid #CBD5E1;
+    border-radius: 10px;
+    font-family: 'Poppins', 'Inter', sans-serif;
+    font-size: 0.92rem;
+    color: #0F172A;
+    outline: none;
+}
+
+.student-submodal-field input:focus {
+    border-color: #1E3A8A;
+    box-shadow: 0 0 0 3px rgba(30, 58, 138, 0.12);
+}
+
+.student-submodal-alert {
+    display: none;
+    padding: 0.6rem 0.85rem;
+    border-radius: 10px;
+    font-size: 0.84rem;
+    font-weight: 500;
+    margin-bottom: 0.9rem;
+}
+
+.student-submodal-alert.error {
+    display: block;
+    background: #FEF2F2;
+    border: 1px solid #FECACA;
+    color: #B91C1C;
+}
+
+.student-submodal-alert.success {
+    display: block;
+    background: #ECFDF5;
+    border: 1px solid #A7F3D0;
+    color: #065F46;
+}
+
+@media (max-width: 640px) {
+    .student-profile-backdrop {
+        padding: 0.65rem;
+        align-items: flex-end;
+    }
+    .student-profile-panel,
+    .student-submodal-card {
+        max-width: 100%;
+        width: 100%;
+        border-radius: 16px;
+    }
+    .student-profile-header,
+    .student-profile-body,
+    .student-profile-footer {
+        padding-left: 1rem;
+        padding-right: 1rem;
+    }
+    .student-profile-row {
+        font-size: 14px;
+    }
+}

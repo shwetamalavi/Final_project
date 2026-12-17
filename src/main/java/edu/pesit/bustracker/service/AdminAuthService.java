@@ -54,6 +54,13 @@ public class AdminAuthService {
             return null;
         }
 
+        Object verObj = session.getAttribute("admin_session_version");
+        int currentVersion = admin.getSessionVersion() != null ? admin.getSessionVersion() : 1;
+        if (verObj instanceof Number n && n.intValue() != currentVersion) {
+            try { session.invalidate(); } catch (Exception ignored) {}
+            return null;
+        }
+
         if (admin.getUserId() != null) {
             User u = userDao.findById(admin.getUserId());
             if (u == null || !Boolean.TRUE.equals(u.getIsActive())) {

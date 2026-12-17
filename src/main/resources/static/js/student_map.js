@@ -1450,6 +1450,9 @@ function toggleSidebar(open) {
 
 function closeAllModals() {
     document.querySelectorAll('.wmt-modal-backdrop').forEach(m => m.classList.remove('active'));
+    if (typeof window.setStudentChipActiveItem === 'function') {
+        window.setStudentChipActiveItem(null);
+    }
     toggleSidebar(false);
     if (activeSpeechRecognition) {
         try { activeSpeechRecognition.abort(); } catch (e) {}
@@ -1771,6 +1774,13 @@ async function submitPayFeesForm(event) {
         const viewBtn = data.receipt_url
             ? `<a href="${escapeFeeHtml(data.receipt_url)}" target="_blank" class="btn btn-sm btn-outline-success" style="margin-top:0.45rem;"><i class="fa-solid fa-file-image"></i> View Uploaded Receipt</a>`
             : '';
+
+        const profFeeStatus = document.getElementById('profFeeStatus');
+        if (profFeeStatus) {
+            profFeeStatus.textContent = data.delivery_status === 'SENT_VIA_SMTP'
+                ? 'Submitted (Email Sent)'
+                : 'Receipt Submitted';
+        }
 
         if (data.delivery_status === 'SENT_VIA_SMTP') {
             resultBox.innerHTML = `

@@ -32,7 +32,7 @@ public class StudentSpreadsheetService {
             hdrFont.setBold(true);
             hdrStyle.setFont(hdrFont);
 
-            String[] headers = {"Full Name", "USN", "Department", "Year of Study", "Email", "Phone Number", "Pickup Stop"};
+            String[] headers = {"Full Name", "Library Number", "Department", "Year of Study", "Email", "Phone Number", "Pickup Stop"};
             Row hdr = sheet.createRow(0);
             for (int i = 0; i < headers.length; i++) {
                 Cell cell = hdr.createCell(i);
@@ -41,8 +41,8 @@ public class StudentSpreadsheetService {
             }
 
             Object[][] samples = {
-                {"Kiran Kumar", "4PM23CS018", "Computer Science", "2nd Year", "kiran.cs@pesitm.edu", "9845001122", "Vidyanagar Junction (B.H. Road)"},
-                {"Sneha Gowda", "", "Information Science", "1st Year", "sneha.is@pesitm.edu", "9845001133", "Hosmane last circle"}
+                {"Kiran Kumar", "LIB-2026-001", "Computer Science", "2nd Year", "kiran.cs@pesitm.edu", "9845001122", "Vidyanagar Junction (B.H. Road)"},
+                {"Sneha Gowda", "LIB-2026-002", "Information Science", "1st Year", "sneha.is@pesitm.edu", "9845001133", "Hosmane last circle"}
             };
             for (int r = 0; r < samples.length; r++) {
                 Row row = sheet.createRow(r + 1);
@@ -60,9 +60,9 @@ public class StudentSpreadsheetService {
 
     public byte[] generateCsvTemplate() {
         String csv = String.join("\n",
-                "Full Name,USN,Department,Year of Study,Email,Phone Number,Pickup Stop",
-                "Kiran Kumar,4PM23CS018,Computer Science,2nd Year,kiran.cs@pesitm.edu,9845001122,Vidyanagar Junction (B.H. Road)",
-                "Sneha Gowda,,Information Science,1st Year,sneha.is@pesitm.edu,9845001133,Hosmane last circle"
+                "Full Name,Library Number,Department,Year of Study,Email,Phone Number,Pickup Stop",
+                "Kiran Kumar,LIB-2026-001,Computer Science,2nd Year,kiran.cs@pesitm.edu,9845001122,Vidyanagar Junction (B.H. Road)",
+                "Sneha Gowda,LIB-2026-002,Information Science,1st Year,sneha.is@pesitm.edu,9845001133,Hosmane last circle"
         ) + "\n";
         return csv.getBytes(StandardCharsets.UTF_8);
     }
@@ -88,6 +88,7 @@ public class StudentSpreadsheetService {
         List<String> headers = rawRows.get(0);
         int colName = findCol(headers, "full name", "name", "student name");
         int colUsn = findCol(headers, "usn", "roll number", "roll_number");
+        int colLib = findCol(headers, "library number", "library_number", "library no", "lib no", "library");
         int colDept = findCol(headers, "department", "dept", "branch");
         int colYear = findCol(headers, "year of study", "year", "semester");
         int colEmail = findCol(headers, "email", "email address", "official email");
@@ -95,11 +96,12 @@ public class StudentSpreadsheetService {
         int colStop = findCol(headers, "pickup stop", "stop", "boarding point");
 
         if (colName < 0 || colDept < 0 || colYear < 0 || colEmail < 0 || colPhone < 0) {
-            throw new IllegalArgumentException("Missing required columns. Expected: Full Name, USN (optional), Department, Year of Study, Email, Phone Number, Pickup Stop.");
+            throw new IllegalArgumentException("Missing required columns. Expected: Full Name, Library Number, Department, Year of Study, Email, Phone Number, Pickup Stop.");
         }
 
         List<Map<String, Object>> previewRows = new ArrayList<>();
         Set<String> seenUsns = new HashSet<>();
+        Set<String> seenLibs = new HashSet<>();
         Set<String> seenEmails = new HashSet<>();
         int validCount = 0;
         int invalidCount = 0;
@@ -111,15 +113,19 @@ public class StudentSpreadsheetService {
 
             String fullName = getCol(r, colName);
             String usn = colUsn >= 0 ? getCol(r, colUsn).toUpperCase(Locale.ROOT) : "";
+            String libNo = colLib >= 0 ? getCol(r, colLib).toUpperCase(Locale.ROOT) : "";
             String dept = getCol(r, colDept);
             String year = getCol(r, colYear);
             String email = getCol(r, colEmail).toLowerCase(Locale.ROOT);
             String phone = getCol(r, colPhone);
             String stop = colStop >= 0 ? getCol(r, colStop) : "";
 
-            String error = collegeStudentService.validateAdminStudentInput(fullName, usn, dept, year, email, phone, null);
+            String error = collegeStudentService.validateAdminStudentInput(fullName, usn, libNo, dept, year, email, phone, null);
             if (error == null && !usn.isEmpty() && !seenUsns.add(usn)) {
                 error = "Duplicate USN within uploaded file: " + usn;
+            }
+            if (error == null && !libNo.isEmpty() && !seenLibs.add(libNo)) {
+                error = "Duplicate Library Number within uploaded file: " + libNo;
             }
             if (error == null && !email.isEmpty() && !seenEmails.add(email)) {
                 error = "Duplicate Email within uploaded file: " + email;
@@ -138,6 +144,7 @@ public class StudentSpreadsheetService {
             item.put("row_number", i + 1);
             item.put("full_name", fullName);
             item.put("usn", usn);
+            item.put("library_number", libNo);
             item.put("department", dept);
             item.put("year_of_study", year);
             item.put("email", email);
@@ -168,6 +175,7 @@ public class StudentSpreadsheetService {
             Map<String, Object> row = rows.get(i);
             String fullName = str(row.get("full_name"));
             String usn = str(row.get("usn")).toUpperCase(Locale.ROOT);
+            String libNo = str(row.get("library_number")).toUpperCase(Locale.ROOT);
             String dept = str(row.get("department"));
             String year = str(row.get("year_of_study"));
             String email = str(row.get("email")).toLowerCase(Locale.ROOT);
@@ -175,7 +183,7 @@ public class StudentSpreadsheetService {
             String stop = str(row.get("pickup_stop"));
             Object rowNumObj = row.getOrDefault("row_number", i + 1);
 
-            String err = collegeStudentService.validateAdminStudentInput(fullName, usn, dept, year, email, phone, null);
+            String err = collegeStudentService.validateAdminStudentInput(fullName, usn, libNo, dept, year, email, phone, null);
             if (err != null) {
                 failed.add(Map.of(
                         "row_number", rowNumObj,
@@ -189,12 +197,13 @@ public class StudentSpreadsheetService {
 
             try {
                 OfficialCollegeStudent created = collegeStudentDao.createOfficialStudent(
-                        fullName, usn, dept, year, email, phone, stop, null);
+                        fullName, usn, libNo, dept, year, email, phone, stop, null);
                 imported.add(Map.of(
                         "row_number", rowNumObj,
                         "id", created.getId(),
                         "student_id", created.getStudentId(),
                         "usn", created.getUsn() != null ? created.getUsn() : "",
+                        "library_number", created.getLibraryNumber() != null ? created.getLibraryNumber() : "",
                         "full_name", created.getFullName(),
                         "usn_status", created.getUsnVerificationStatus()
                 ));

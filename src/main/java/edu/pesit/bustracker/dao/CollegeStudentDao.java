@@ -37,6 +37,7 @@ public class CollegeStudentDao {
         o.setId(rs.getInt("id"));
         o.setStudentId(rs.getString("student_id"));
         o.setUsn(rs.getString("usn"));
+        try { o.setLibraryNumber(rs.getString("library_number")); } catch (Exception ignored) {}
         o.setPendingUsn(rs.getString("pending_usn"));
         o.setFullName(rs.getString("full_name"));
         o.setDepartment(rs.getString("department"));
@@ -116,10 +117,12 @@ public class CollegeStudentDao {
             sql.append("""
                 AND (LOWER(o.full_name) LIKE ?
                      OR LOWER(COALESCE(o.usn, '')) LIKE ?
+                     OR LOWER(COALESCE(o.library_number, '')) LIKE ?
                      OR LOWER(o.student_id) LIKE ?
                      OR LOWER(o.email) LIKE ?
                      OR LOWER(o.department) LIKE ?)
             """);
+            params.add(like);
             params.add(like);
             params.add(like);
             params.add(like);
@@ -154,8 +157,8 @@ public class CollegeStudentDao {
         String norm = usnOrStudentId.trim().toUpperCase(Locale.ROOT);
         try {
             return jdbcTemplate.queryForObject(
-                    SELECT_OFFICIAL_JOINED + " WHERE UPPER(COALESCE(o.usn, '')) = ? OR UPPER(o.student_id) = ? LIMIT 1",
-                    officialMapper, norm, norm);
+                    SELECT_OFFICIAL_JOINED + " WHERE UPPER(COALESCE(o.usn, '')) = ? OR UPPER(COALESCE(o.library_number, '')) = ? OR UPPER(o.student_id) = ? LIMIT 1",
+                    officialMapper, norm, norm, norm);
         } catch (EmptyResultDataAccessException e) {
             return null;
         }
@@ -167,6 +170,15 @@ public class CollegeStudentDao {
         Integer cnt = (excludeOfficialId == null)
                 ? jdbcTemplate.queryForObject("SELECT COUNT(*) FROM official_college_students WHERE UPPER(COALESCE(usn, '')) = ?", Integer.class, clean)
                 : jdbcTemplate.queryForObject("SELECT COUNT(*) FROM official_college_students WHERE UPPER(COALESCE(usn, '')) = ? AND id <> ?", Integer.class, clean, excludeOfficialId);
+        return cnt != null && cnt > 0;
+    }
+
+    public boolean existsLibraryNumberConflict(String libraryNumber, Integer excludeOfficialId) {
+        if (libraryNumber == null || libraryNumber.isBlank()) return false;
+        String clean = libraryNumber.trim().toUpperCase(Locale.ROOT);
+        Integer cnt = (excludeOfficialId == null)
+                ? jdbcTemplate.queryForObject("SELECT COUNT(*) FROM official_college_students WHERE UPPER(COALESCE(library_number, '')) = ?", Integer.class, clean)
+                : jdbcTemplate.queryForObject("SELECT COUNT(*) FROM official_college_students WHERE UPPER(COALESCE(library_number, '')) = ? AND id <> ?", Integer.class, clean, excludeOfficialId);
         return cnt != null && cnt > 0;
     }
 
@@ -186,9 +198,7 @@ public class CollegeStudentDao {
     }
 
     public String generateUniqueStudentId(boolean pendingUsn) {
-        String prefix = pendingUsn
-                ? ("PESITM-TMP-" + Year.now().getValue() + "-")
-                : "PESITM-STU-";
+        String prefix = "PESITM-STU-";
         Integer maxId = jdbcTemplate.queryForObject("SELECT COALESCE(MAX(id), 0) FROM official_college_students", Integer.class);
         int seq = (maxId != null ? maxId : 0) + 1;
         while (true) {
@@ -208,8 +218,16 @@ public class CollegeStudentDao {
     public OfficialCollegeStudent createOfficialStudent(
             String fullName, String usn, String department, String yearOfStudy,
             String email, String phone, String pickupStop, String requestedStudentId) {
+        return createOfficialStudent(fullName, usn, null, department, yearOfStudy, email, phone, pickupStop, requestedStudentId);
+    }
+
+    @Transactional
+    public OfficialCollegeStudent createOfficialStudent(
+            String fullName, String usn, String libraryNumber, String department, String yearOfStudy,
+            String email, String phone, String pickupStop, String requestedStudentId) {
 
         String cleanUsn = (usn != null && !usn.isBlank()) ? usn.trim().toUpperCase(Locale.ROOT) : null;
+        String cleanLib = (libraryNumber != null && !libraryNumber.isBlank()) ? libraryNumber.trim().toUpperCase(Locale.ROOT) : null;
         boolean isPending = (cleanUsn == null);
         String usnStatus = isPending ? "USN Pending" : "Verified";
         String studentId = (requestedStudentId != null && !requestedStudentId.isBlank() && !existsStudentId(requestedStudentId))
@@ -219,8 +237,8 @@ public class CollegeStudentDao {
 
         String sql = """
             INSERT INTO official_college_students
-                (student_id, usn, full_name, department, year_of_study, email, phone, pickup_stop, usn_verification_status, registration_completed, admin_verification_code)
-            VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, FALSE, ?)
+                (student_id, usn, library_number, full_name, department, year_of_study, email, phone, pickup_stop, usn_verification_status, registration_completed, admin_verification_code)
+            VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, FALSE, ?)
         """;
 
         KeyHolder kh = new GeneratedKeyHolder();
@@ -229,14 +247,16 @@ public class CollegeStudentDao {
             ps.setString(1, studentId);
             if (cleanUsn != null) ps.setString(2, cleanUsn);
             else ps.setNull(2, java.sql.Types.VARCHAR);
-            ps.setString(3, fullName.trim());
-            ps.setString(4, department.trim());
-            ps.setString(5, yearOfStudy.trim());
-            ps.setString(6, email.trim().toLowerCase(Locale.ROOT));
-            ps.setString(7, phone.trim());
-            ps.setString(8, (pickupStop != null && !pickupStop.isBlank()) ? pickupStop.trim() : null);
-            ps.setString(9, usnStatus);
-            ps.setString(10, adminPin);
+            if (cleanLib != null) ps.setString(3, cleanLib);
+            else ps.setNull(3, java.sql.Types.VARCHAR);
+            ps.setString(4, fullName.trim());
+            ps.setString(5, department.trim());
+            ps.setString(6, yearOfStudy.trim());
+            ps.setString(7, email.trim().toLowerCase(Locale.ROOT));
+            ps.setString(8, phone.trim());
+            ps.setString(9, (pickupStop != null && !pickupStop.isBlank()) ? pickupStop.trim() : null);
+            ps.setString(10, usnStatus);
+            ps.setString(11, adminPin);
             return ps;
         }, kh);
 
@@ -247,18 +267,25 @@ public class CollegeStudentDao {
     @Transactional
     public void updateOfficialStudent(int id, String fullName, String usn, String department,
                                       String yearOfStudy, String email, String phone, String pickupStop) {
+        updateOfficialStudent(id, fullName, usn, null, department, yearOfStudy, email, phone, pickupStop);
+    }
+
+    @Transactional
+    public void updateOfficialStudent(int id, String fullName, String usn, String libraryNumber, String department,
+                                      String yearOfStudy, String email, String phone, String pickupStop) {
         String cleanUsn = (usn != null && !usn.isBlank()) ? usn.trim().toUpperCase(Locale.ROOT) : null;
+        String cleanLib = (libraryNumber != null && !libraryNumber.isBlank()) ? libraryNumber.trim().toUpperCase(Locale.ROOT) : null;
         String usnStatus = (cleanUsn == null) ? "USN Pending" : "Verified";
         String cleanEmail = email.trim().toLowerCase(Locale.ROOT);
         String cleanStop = (pickupStop != null && !pickupStop.isBlank()) ? pickupStop.trim() : null;
 
         jdbcTemplate.update("""
             UPDATE official_college_students
-            SET full_name = ?, usn = ?, pending_usn = CASE WHEN ? IS NOT NULL THEN NULL ELSE pending_usn END,
+            SET full_name = ?, usn = ?, library_number = ?, pending_usn = CASE WHEN ? IS NOT NULL THEN NULL ELSE pending_usn END,
                 department = ?, year_of_study = ?, email = ?, phone = ?, pickup_stop = ?,
                 usn_verification_status = ?
             WHERE id = ?
-        """, fullName.trim(), cleanUsn, cleanUsn, department.trim(), yearOfStudy.trim(),
+        """, fullName.trim(), cleanUsn, cleanLib, cleanUsn, department.trim(), yearOfStudy.trim(),
                 cleanEmail, phone.trim(), cleanStop, usnStatus, id);
 
         // Keep linked registration, student profile, and user account synchronized if registered
@@ -348,11 +375,16 @@ public class CollegeStudentDao {
     }
 
     public String deriveUniqueUsername(String preferredUsername, OfficialCollegeStudent official) {
-        String base = (preferredUsername != null && !preferredUsername.isBlank())
-                ? preferredUsername.trim().toLowerCase(Locale.ROOT).replaceAll("[^a-z0-9_.-]", "")
-                : ((official.getUsn() != null && !official.getUsn().isBlank())
-                        ? official.getUsn().toLowerCase(Locale.ROOT)
-                        : official.getStudentId().toLowerCase(Locale.ROOT).replace("-", "_"));
+        String base;
+        if (preferredUsername != null && !preferredUsername.isBlank()) {
+            base = preferredUsername.trim().toLowerCase(Locale.ROOT).replaceAll("[^a-z0-9_.-]", "");
+        } else if (official.getLibraryNumber() != null && !official.getLibraryNumber().isBlank()) {
+            base = official.getLibraryNumber().trim().toLowerCase(Locale.ROOT).replaceAll("[^a-z0-9_.-]", "");
+        } else if (official.getUsn() != null && !official.getUsn().isBlank()) {
+            base = official.getUsn().trim().toLowerCase(Locale.ROOT).replaceAll("[^a-z0-9_.-]", "");
+        } else {
+            base = official.getStudentId().toLowerCase(Locale.ROOT).replace("-", "_");
+        }
         if (base.isEmpty()) base = "student" + official.getId();
         if (base.length() > 40) base = base.substring(0, 40);
 
@@ -381,7 +413,7 @@ public class CollegeStudentDao {
         KeyHolder userKh = new GeneratedKeyHolder();
         jdbcTemplate.update(con -> {
             PreparedStatement ps = con.prepareStatement(
-                    "INSERT INTO users (username, email, password_hash, full_name, role) VALUES (?, ?, ?, ?, 'student')",
+                    "INSERT INTO users (username, email, password_hash, full_name, role, is_active) VALUES (?, ?, ?, ?, 'student', TRUE)",
                     Statement.RETURN_GENERATED_KEYS);
             ps.setString(1, username);
             ps.setString(2, official.getEmail());
@@ -394,7 +426,9 @@ public class CollegeStudentDao {
         // 2. Create compatible row in students table (preserving student portal compatibility)
         String rollOrTempId = (official.getUsn() != null && !official.getUsn().isBlank())
                 ? official.getUsn()
-                : official.getStudentId();
+                : ((official.getLibraryNumber() != null && !official.getLibraryNumber().isBlank())
+                        ? official.getLibraryNumber()
+                        : official.getStudentId());
         KeyHolder stuKh = new GeneratedKeyHolder();
         jdbcTemplate.update(con -> {
             PreparedStatement ps = con.prepareStatement(

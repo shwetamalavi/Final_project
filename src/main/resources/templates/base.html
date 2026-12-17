@@ -5,16 +5,16 @@
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
     <title th:text="${title != null ? title + ' | TRANSITX' : 'TRANSITX-Real-Time bus Tracking and ETA System'}">TRANSITX-Real-Time bus Tracking and ETA System</title>
 
-    <!-- Google Fonts: Inter, Outfit & Noto Sans Kannada -->
+    <!-- Google Fonts: Inter, Poppins, Outfit & Noto Sans Kannada -->
     <link rel="preconnect" href="https://fonts.googleapis.com">
     <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
-    <link href="https://fonts.googleapis.com/css2?family=Inter:wght@300;400;500;600;700;800&family=Noto+Sans+Kannada:wght@400;500;600;700;800&family=Outfit:wght@500;600;700;800&display=swap" rel="stylesheet">
+    <link href="https://fonts.googleapis.com/css2?family=Inter:wght@300;400;500;600;700;800&family=Noto+Sans+Kannada:wght@400;500;600;700;800&family=Outfit:wght@500;600;700;800&family=Poppins:wght@400;500;600;700;800&display=swap" rel="stylesheet">
 
     <!-- Font Awesome Icons -->
     <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.5.1/css/all.min.css" crossorigin="anonymous" referrerpolicy="no-referrer" />
 
     <!-- Application Stylesheet -->
-    <link rel="stylesheet" href="/css/style.css">
+    <link rel="stylesheet" href="/css/style.css?v=81">
 </head>
 <body>
 
@@ -51,16 +51,119 @@
                         <i class="fa-solid fa-children"></i> Parent Portal
                     </a>
 
-                    <div class="user-badge">
-                        <div class="user-avatar-circle" th:text="${#strings.toUpperCase(#strings.substring(session.full_name ?: session.username, 0, 1))}">U</div>
-                        <span class="user-name" th:text="${session.full_name ?: session.username}">User</span>
-                        <span th:class="'role-pill role-' + ${session.role}" th:text="${#strings.capitalize(session.role)}">Role</span>
+                    <!-- Student Profile Chip + Dropdown (Section 1) -->
+                    <div th:if="${session.role == 'student'}" class="student-chip-wrap" id="studentChipWrap"
+                         th:with="rawName=${(session.full_name != null and !#strings.isEmpty(#strings.trim(session.full_name))) ? #strings.trim(session.full_name) : (session.username ?: 'Student')}, firstName=${#strings.arraySplit(rawName, ' ')[0]}, avatarChar=${#strings.toUpperCase(#strings.substring(rawName, 0, 1))}">
+                        <button type="button" id="studentProfileChipBtn" class="student-profile-chip"
+                                aria-expanded="false" aria-haspopup="menu" onclick="toggleStudentChipMenu(event)">
+                            <span class="student-chip-avatar" th:text="${avatarChar}">S</span>
+                            <span class="student-chip-name" th:text="${firstName}">Student</span>
+                            <span class="student-chip-badge">STUDENT</span>
+                            <span class="student-chip-caret" aria-hidden="true">&#9662;</span>
+                        </button>
+
+                        <div id="studentChipDropdown" class="student-chip-dropdown" role="menu" aria-labelledby="studentProfileChipBtn">
+                            <button type="button" id="studentMenuMyProfile" class="student-chip-item" role="menuitem" onclick="handleStudentChipAction('profile')">
+                                <i class="fa-regular fa-user"></i>
+                                <span>My profile</span>
+                            </button>
+                            <button type="button" id="studentMenuFeePayments" class="student-chip-item" role="menuitem" onclick="handleStudentChipAction('fees')">
+                                <i class="fa-solid fa-indian-rupee-sign"></i>
+                                <span>Fee payments</span>
+                            </button>
+                            <button type="button" id="studentMenuChangePassword" class="student-chip-item" role="menuitem" onclick="handleStudentChipAction('password')">
+                                <i class="fa-solid fa-key"></i>
+                                <span>Change password</span>
+                            </button>
+                            <div class="student-chip-divider" role="separator"></div>
+                            <a href="/logout" class="student-chip-item student-chip-logout" role="menuitem">
+                                <i class="fa-solid fa-arrow-right-from-bracket"></i>
+                                <span>Log out</span>
+                            </a>
+                        </div>
+
+                        <script>
+                            (function () {
+                                window.closeStudentChipMenu = function () {
+                                    var dd = document.getElementById('studentChipDropdown');
+                                    var btn = document.getElementById('studentProfileChipBtn');
+                                    if (dd) dd.classList.remove('open');
+                                    if (btn) btn.setAttribute('aria-expanded', 'false');
+                                };
+                                window.toggleStudentChipMenu = function (e) {
+                                    if (e) e.stopPropagation();
+                                    var dd = document.getElementById('studentChipDropdown');
+                                    var btn = document.getElementById('studentProfileChipBtn');
+                                    if (!dd || !btn) return;
+                                    var isOpen = dd.classList.toggle('open');
+                                    btn.setAttribute('aria-expanded', isOpen ? 'true' : 'false');
+                                };
+                                window.setStudentChipActiveItem = function (key) {
+                                    ['studentMenuMyProfile', 'studentMenuFeePayments', 'studentMenuChangePassword'].forEach(function (id) {
+                                        var el = document.getElementById(id);
+                                        if (el) el.classList.remove('active');
+                                    });
+                                    var map = {
+                                        profile: 'studentMenuMyProfile',
+                                        fees: 'studentMenuFeePayments',
+                                        password: 'studentMenuChangePassword'
+                                    };
+                                    if (key && map[key]) {
+                                        var activeEl = document.getElementById(map[key]);
+                                        if (activeEl) activeEl.classList.add('active');
+                                    }
+                                };
+                                window.handleStudentChipAction = function (action) {
+                                    window.closeStudentChipMenu();
+                                    if (action === 'profile') {
+                                        if (typeof window.openStudentProfilePanel === 'function') {
+                                            window.openStudentProfilePanel();
+                                        } else {
+                                            window.location.href = '/student/dashboard?open=profile';
+                                        }
+                                    } else if (action === 'fees') {
+                                        if (typeof window.openPayFeesModal === 'function') {
+                                            window.openPayFeesModal();
+                                            window.setStudentChipActiveItem('fees');
+                                        } else {
+                                            window.location.href = '/student/dashboard?open=fees';
+                                        }
+                                    } else if (action === 'password') {
+                                        if (typeof window.openChangePasswordModal === 'function') {
+                                            window.openChangePasswordModal();
+                                        } else {
+                                            window.location.href = '/student/dashboard?open=password';
+                                        }
+                                    }
+                                };
+                                document.addEventListener('click', function (e) {
+                                    var wrap = document.getElementById('studentChipWrap');
+                                    if (wrap && !wrap.contains(e.target)) {
+                                        window.closeStudentChipMenu();
+                                    }
+                                });
+                                document.addEventListener('keydown', function (e) {
+                                    if (e.key === 'Escape') {
+                                        window.closeStudentChipMenu();
+                                    }
+                                });
+                            })();
+                        </script>
                     </div>
 
-                    <a href="/logout" class="btn-logout" title="Sign Out">
-                        <i class="fa-solid fa-arrow-right-from-bracket"></i>
-                        <span>Logout</span>
-                    </a>
+                    <!-- Default User Badge & Logout (Admin, Driver, Parent) -->
+                    <th:block th:if="${session.role != 'student'}">
+                        <div class="user-badge">
+                            <div class="user-avatar-circle" th:text="${#strings.toUpperCase(#strings.substring(session.full_name ?: session.username, 0, 1))}">U</div>
+                            <span class="user-name" th:text="${session.full_name ?: session.username}">User</span>
+                            <span th:class="'role-pill role-' + ${session.role}" th:text="${#strings.capitalize(session.role)}">Role</span>
+                        </div>
+
+                        <a href="/logout" class="btn-logout" title="Sign Out">
+                            <i class="fa-solid fa-arrow-right-from-bracket"></i>
+                            <span>Logout</span>
+                        </a>
+                    </th:block>
                 </div>
 
                 <!-- If Guest -->

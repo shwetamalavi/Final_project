@@ -7,14 +7,18 @@
 
     <link rel="preconnect" href="https://fonts.googleapis.com">
     <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
-    <link href="https://fonts.googleapis.com/css2?family=Inter:wght@300;400;500;600;700;800&family=Outfit:wght@500;600;700;800&display=swap" rel="stylesheet">
+    <link href="https://fonts.googleapis.com/css2?family=Inter:wght@300;400;500;600;700;800&family=Outfit:wght@500;600;700;800&family=Poppins:wght@400;500;600;700;800&display=swap" rel="stylesheet">
     <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.5.1/css/all.min.css" crossorigin="anonymous" referrerpolicy="no-referrer" />
-    <link rel="stylesheet" href="/css/style.css?v=80">
+    <link rel="stylesheet" href="/css/style.css?v=81">
 
     <!-- Leaflet CSS for OpenStreetMap -->
     <link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css" integrity="sha256-p4NxAoJBhIIN+hmNHrzRCf9tD/miZyoHS5obTRR9BMY=" crossorigin=""/>
 
     <style>
+        body:not(.dark-theme) {
+            background-color: #F3F6FB;
+            font-family: 'Poppins', 'Inter', -apple-system, BlinkMacSystemFont, sans-serif;
+        }
         /* ========================================================= */
         /* WHERE IS MY TRAIN STYLE: TRANSITX BUS FINDER WIDGET       */
         /* ========================================================= */
@@ -2560,7 +2564,342 @@
     <!-- Embedded Google Maps-like Student Live Navigation Engine -->
     <script src="/js/student_google_maps.js?v=78"></script>
 
+    <!-- Student Profile Panel (Section 2 & 3) -->
+    <div id="studentProfileModal" class="student-profile-backdrop" aria-hidden="true"
+         onclick="if (event.target === this) closeStudentProfilePanel();">
+        <div class="student-profile-panel" role="dialog" aria-modal="true" aria-labelledby="profFullName">
+            <div class="student-profile-header">
+                <div class="student-profile-header-left">
+                    <div class="student-profile-avatar-lg" id="profAvatarLetter"
+                         th:text="${student_profile != null ? student_profile.avatarInitial : 'S'}">S</div>
+                    <div style="min-width: 0;">
+                        <h3 class="student-profile-name" id="profFullName"
+                            th:text="${student_profile != null ? student_profile.fullName : (session.full_name ?: session.username)}">Student Name</h3>
+                        <div class="student-profile-subtitle">Student &middot; College</div>
+                    </div>
+                </div>
+                <button type="button" class="student-profile-close" onclick="closeStudentProfilePanel()" aria-label="Close">
+                    &#10005;
+                </button>
+            </div>
+
+            <div class="student-profile-body">
+                <!-- Section: Personal details -->
+                <div class="student-profile-section">
+                    <div class="student-profile-section-title">Personal details</div>
+                    <div class="student-profile-rows">
+                        <div class="student-profile-row">
+                            <span class="student-profile-label">USN / Roll number</span>
+                            <span class="student-profile-value" id="profUsnOrRoll"
+                                  th:text="${student_profile != null ? student_profile.usnOrRoll : 'Not assigned'}">Not assigned</span>
+                        </div>
+                        <div class="student-profile-row">
+                            <span class="student-profile-label">Department</span>
+                            <span class="student-profile-value" id="profDepartment"
+                                  th:text="${student_profile != null ? student_profile.department : '--'}">--</span>
+                        </div>
+                        <div class="student-profile-row">
+                            <span class="student-profile-label">Email</span>
+                            <span class="student-profile-value" id="profEmail"
+                                  th:text="${student_profile != null ? student_profile.email : '--'}">--</span>
+                        </div>
+                        <div class="student-profile-row">
+                            <span class="student-profile-label">Phone</span>
+                            <span class="student-profile-value" id="profPhone"
+                                  th:text="${student_profile != null ? student_profile.phone : '--'}">--</span>
+                        </div>
+                        <div class="student-profile-row">
+                            <span class="student-profile-label">Username</span>
+                            <span class="student-profile-value" id="profUsername"
+                                  th:text="${student_profile != null ? student_profile.username : (session.username ?: '--')}">--</span>
+                        </div>
+                    </div>
+                </div>
+
+                <!-- Section: My bus (Route and Driver removed) -->
+                <div class="student-profile-section">
+                    <div class="student-profile-section-title">My bus</div>
+                    <div class="student-profile-rows">
+                        <div class="student-profile-row">
+                            <span class="student-profile-label">Bus</span>
+                            <span class="student-profile-value" id="profBus"
+                                  th:text="${student_profile != null ? student_profile.bus : 'Not assigned'}">Not assigned</span>
+                        </div>
+                        <div class="student-profile-row">
+                            <span class="student-profile-label">Boarding stop</span>
+                            <span class="student-profile-value" id="profBoardingStop"
+                                  th:text="${student_profile != null ? student_profile.boardingStop : 'Not set'}">Not set</span>
+                        </div>
+                        <div class="student-profile-row">
+                            <span class="student-profile-label">Fee status</span>
+                            <span class="student-profile-value" id="profFeeStatus"
+                                  th:text="${student_profile != null ? student_profile.feeStatus : 'Not Paid'}">Not Paid</span>
+                        </div>
+                    </div>
+                </div>
+            </div>
+
+            <!-- Footer: Only ONE button -->
+            <div class="student-profile-footer">
+                <button type="button" class="student-profile-edit-btn" onclick="openEditContactModal()">
+                    Edit phone and email
+                </button>
+            </div>
+        </div>
+    </div>
+
+    <!-- Edit Phone & Email Modal -->
+    <div id="studentEditContactModal" class="student-profile-backdrop" aria-hidden="true"
+         onclick="if (event.target === this) closeEditContactModal();">
+        <div class="student-submodal-card" role="dialog" aria-modal="true" aria-labelledby="editContactTitle">
+            <div class="student-profile-header" style="padding: 1.05rem 1.35rem;">
+                <div>
+                    <h3 class="student-profile-name" id="editContactTitle" style="font-size: 1.06rem;">Edit phone and email</h3>
+                    <div class="student-profile-subtitle">Update your contact details</div>
+                </div>
+                <button type="button" class="student-profile-close" onclick="closeEditContactModal()" aria-label="Close">
+                    &#10005;
+                </button>
+            </div>
+            <form class="student-submodal-body" onsubmit="submitStudentContact(event)">
+                <div id="editContactAlert" class="student-submodal-alert"></div>
+                <div class="student-submodal-field">
+                    <label for="editContactPhone">Phone (10-digit mobile)</label>
+                    <input type="tel" id="editContactPhone" placeholder="e.g. 9876543210" required>
+                </div>
+                <div class="student-submodal-field">
+                    <label for="editContactEmail">Email</label>
+                    <input type="email" id="editContactEmail" placeholder="e.g. student@pesitm.edu" required>
+                </div>
+                <button type="submit" id="btnSaveStudentContact" class="student-profile-edit-btn">
+                    Save changes
+                </button>
+            </form>
+        </div>
+    </div>
+
+    <!-- Change Password Modal (opened from top-bar chip dropdown) -->
+    <div id="studentChangePasswordModal" class="student-profile-backdrop" aria-hidden="true"
+         onclick="if (event.target === this) closeChangePasswordModal();">
+        <div class="student-submodal-card" role="dialog" aria-modal="true" aria-labelledby="changePwdTitle">
+            <div class="student-profile-header" style="padding: 1.05rem 1.35rem;">
+                <div>
+                    <h3 class="student-profile-name" id="changePwdTitle" style="font-size: 1.06rem;">Change password</h3>
+                    <div class="student-profile-subtitle">Update your student account password</div>
+                </div>
+                <button type="button" class="student-profile-close" onclick="closeChangePasswordModal()" aria-label="Close">
+                    &#10005;
+                </button>
+            </div>
+            <form class="student-submodal-body" onsubmit="submitStudentPasswordChange(event)">
+                <div id="changePwdAlert" class="student-submodal-alert"></div>
+                <div class="student-submodal-field">
+                    <label for="cpCurrentPassword">Current password</label>
+                    <input type="password" id="cpCurrentPassword" autocomplete="current-password" required>
+                </div>
+                <div class="student-submodal-field">
+                    <label for="cpNewPassword">New password (min 6 characters)</label>
+                    <input type="password" id="cpNewPassword" minlength="6" autocomplete="new-password" required>
+                </div>
+                <div class="student-submodal-field">
+                    <label for="cpConfirmPassword">Confirm new password</label>
+                    <input type="password" id="cpConfirmPassword" minlength="6" autocomplete="new-password" required>
+                </div>
+                <button type="submit" id="btnSaveStudentPwd" class="student-profile-edit-btn">
+                    Update password
+                </button>
+            </form>
+        </div>
+    </div>
+
+    <!-- Student Profile, Edit Contact & Change Password Controller -->
+    <script>
+        (function () {
+            function setSubAlert(id, tone, msg) {
+                var box = document.getElementById(id);
+                if (!box) return;
+                box.className = 'student-submodal-alert';
+                if (!msg) {
+                    box.textContent = '';
+                    return;
+                }
+                box.classList.add(tone);
+                box.textContent = msg;
+            }
+
+            window.openStudentProfilePanel = function () {
+                var el = document.getElementById('studentProfileModal');
+                if (!el) return;
+                el.classList.add('open');
+                el.setAttribute('aria-hidden', 'false');
+                if (typeof window.setStudentChipActiveItem === 'function') {
+                    window.setStudentChipActiveItem('profile');
+                }
+            };
+
+            window.closeStudentProfilePanel = function () {
+                var el = document.getElementById('studentProfileModal');
+                if (!el) return;
+                el.classList.remove('open');
+                el.setAttribute('aria-hidden', 'true');
+                if (typeof window.setStudentChipActiveItem === 'function') {
+                    window.setStudentChipActiveItem(null);
+                }
+            };
+
+            window.openEditContactModal = function () {
+                var phoneText = (document.getElementById('profPhone')?.textContent || '').trim();
+                var emailText = (document.getElementById('profEmail')?.textContent || '').trim();
+                var phoneInput = document.getElementById('editContactPhone');
+                var emailInput = document.getElementById('editContactEmail');
+                if (phoneInput) phoneInput.value = (phoneText === '--' ? '' : phoneText);
+                if (emailInput) emailInput.value = (emailText === '--' ? '' : emailText);
+                setSubAlert('editContactAlert', null, '');
+
+                var el = document.getElementById('studentEditContactModal');
+                if (el) {
+                    el.classList.add('open');
+                    el.setAttribute('aria-hidden', 'false');
+                    setTimeout(function () { phoneInput && phoneInput.focus(); }, 50);
+                }
+            };
+
+            window.closeEditContactModal = function () {
+                var el = document.getElementById('studentEditContactModal');
+                if (!el) return;
+                el.classList.remove('open');
+                el.setAttribute('aria-hidden', 'true');
+            };
+
+            window.submitStudentContact = async function (event) {
+                if (event) event.preventDefault();
+                var phone = (document.getElementById('editContactPhone')?.value || '').trim();
+                var email = (document.getElementById('editContactEmail')?.value || '').trim();
+                var btn = document.getElementById('btnSaveStudentContact');
+                if (btn) btn.disabled = true;
+                setSubAlert('editContactAlert', null, '');
+
+                try {
+                    var resp = await fetch('/student/profile/contact', {
+                        method: 'POST',
+                        headers: { 'Content-Type': 'application/json' },
+                        body: JSON.stringify({ phone: phone, email: email })
+                    });
+                    var data = await resp.json();
+                    if (!resp.ok || !data.success) {
+                        setSubAlert('editContactAlert', 'error', data.error || 'Could not update contact details.');
+                        return;
+                    }
+                    var profPhone = document.getElementById('profPhone');
+                    var profEmail = document.getElementById('profEmail');
+                    if (profPhone) profPhone.textContent = data.phone;
+                    if (profEmail) profEmail.textContent = data.email;
+
+                    var feePhone = document.getElementById('feeContactPhone');
+                    var feeEmail = document.getElementById('feeStudentEmail');
+                    if (feePhone) feePhone.value = data.phone;
+                    if (feeEmail) feeEmail.value = data.email;
+
+                    window.closeEditContactModal();
+                    if (typeof window.showToast === 'function') {
+                        window.showToast(data.message || 'Phone and email updated.');
+                    }
+                } catch (_) {
+                    setSubAlert('editContactAlert', 'error', 'Network error saving contact details. Please try again.');
+                } finally {
+                    if (btn) btn.disabled = false;
+                }
+            };
+
+            window.openChangePasswordModal = function () {
+                ['cpCurrentPassword', 'cpNewPassword', 'cpConfirmPassword'].forEach(function (id) {
+                    var inp = document.getElementById(id);
+                    if (inp) inp.value = '';
+                });
+                setSubAlert('changePwdAlert', null, '');
+                if (typeof window.setStudentChipActiveItem === 'function') {
+                    window.setStudentChipActiveItem('password');
+                }
+                var el = document.getElementById('studentChangePasswordModal');
+                if (el) {
+                    el.classList.add('open');
+                    el.setAttribute('aria-hidden', 'false');
+                    setTimeout(function () { document.getElementById('cpCurrentPassword')?.focus(); }, 50);
+                }
+            };
+
+            window.closeChangePasswordModal = function () {
+                var el = document.getElementById('studentChangePasswordModal');
+                if (!el) return;
+                el.classList.remove('open');
+                el.setAttribute('aria-hidden', 'true');
+                if (typeof window.setStudentChipActiveItem === 'function') {
+                    window.setStudentChipActiveItem(null);
+                }
+            };
+
+            window.submitStudentPasswordChange = async function (event) {
+                if (event) event.preventDefault();
+                var currentPassword = document.getElementById('cpCurrentPassword')?.value || '';
+                var newPassword = document.getElementById('cpNewPassword')?.value || '';
+                var confirmPassword = document.getElementById('cpConfirmPassword')?.value || '';
+                var btn = document.getElementById('btnSaveStudentPwd');
+                if (btn) btn.disabled = true;
+                setSubAlert('changePwdAlert', null, '');
+
+                try {
+                    var resp = await fetch('/student/change-password', {
+                        method: 'POST',
+                        headers: { 'Content-Type': 'application/json' },
+                        body: JSON.stringify({
+                            current_password: currentPassword,
+                            new_password: newPassword,
+                            confirm_password: confirmPassword
+                        })
+                    });
+                    var data = await resp.json();
+                    if (!resp.ok || !data.success) {
+                        setSubAlert('changePwdAlert', 'error', data.error || 'Could not update password.');
+                        return;
+                    }
+                    window.closeChangePasswordModal();
+                    if (typeof window.showToast === 'function') {
+                        window.showToast(data.message || 'Password updated successfully.');
+                    }
+                } catch (_) {
+                    setSubAlert('changePwdAlert', 'error', 'Network error updating password. Please try again.');
+                } finally {
+                    if (btn) btn.disabled = false;
+                }
+            };
+
+            document.addEventListener('keydown', function (e) {
+                if (e.key === 'Escape') {
+                    if (document.getElementById('studentEditContactModal')?.classList.contains('open')) {
+                        window.closeEditContactModal();
+                    } else if (document.getElementById('studentChangePasswordModal')?.classList.contains('open')) {
+                        window.closeChangePasswordModal();
+                    } else if (document.getElementById('studentProfileModal')?.classList.contains('open')) {
+                        window.closeStudentProfilePanel();
+                    }
+                }
+            });
+
+            document.addEventListener('DOMContentLoaded', function () {
+                var openParam = new URLSearchParams(window.location.search).get('open');
+                if (openParam === 'profile') {
+                    window.openStudentProfilePanel();
+                } else if (openParam === 'fees' && typeof window.openPayFeesModal === 'function') {
+                    window.openPayFeesModal();
+                    if (typeof window.setStudentChipActiveItem === 'function') window.setStudentChipActiveItem('fees');
+                } else if (openParam === 'password') {
+                    window.openChangePasswordModal();
+                }
+            });
+        })();
+    </script>
+
     <!-- Student Dashboard Map & Tracking Logic with Cache-Busting Version Query -->
-    <script src="/js/student_map.js?v=79"></script>
+    <script src="/js/student_map.js?v=80"></script>
 </body>
 </html>

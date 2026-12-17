@@ -1,6 +1,7 @@
 package edu.pesit.bustracker;
 
 import edu.pesit.bustracker.controller.SchoolPuAdminController;
+import edu.pesit.bustracker.controller.SchoolPuParentController;
 import edu.pesit.bustracker.dao.*;
 import edu.pesit.bustracker.model.*;
 import org.junit.jupiter.api.Test;
@@ -10,6 +11,8 @@ import org.springframework.http.ResponseEntity;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.mock.web.MockHttpSession;
 import org.springframework.transaction.annotation.Transactional;
+import org.springframework.ui.ExtendedModelMap;
+import org.springframework.web.servlet.mvc.support.RedirectAttributesModelMap;
 
 import java.time.LocalDate;
 import java.util.List;
@@ -29,6 +32,8 @@ class SchoolPuAdminModuleTests {
     @Autowired private TripDao tripDao;
     @Autowired private RouteAssignmentDao routeAssignmentDao;
     @Autowired private SchoolPuAdminController schoolPuAdminController;
+    @Autowired private SchoolPuParentController schoolPuParentController;
+    @Autowired private SystemSettingsDao systemSettingsDao;
     @Autowired private JdbcTemplate jdbcTemplate;
 
     private MockHttpSession adminSession() {
@@ -171,5 +176,88 @@ class SchoolPuAdminModuleTests {
         Route afterExpiry = routeDao.findById(101);
         assertEquals(origBusId, afterExpiry.getAssignedBusId());
         assertEquals(origDriverId, afterExpiry.getAssignedDriverId());
+    }
+
+    @Test
+    void adminDashboardRbacSettingsNotificationsReportsAndParentWorkflow() {
+        // 1. Strict RBAC: unauthenticated visitor redirected to login, export blocked
+        MockHttpSession emptySession = new MockHttpSession();
+        String unauthView = schoolPuAdminController.dashboard(
+                "dashboard", "all", emptySession, new ExtendedModelMap(), new RedirectAttributesModelMap());
+        assertEquals("redirect:/school-pu/login?role=admin", unauthView);
+
+        ResponseEntity<String> unauthCsv = schoolPuAdminController.exportReportCsv("safety", "all", emptySession);
+        assertEquals(401, unauthCsv.getStatusCode().value());
+
+        // 2. Authenticated Admin renders dashboard cleanly with scrubbed admin accounts and settings
+        MockHttpSession session = adminSession();
+        ExtendedModelMap adminModel = new ExtendedModelMap();
+        String adminView = schoolPuAdminController.dashboard(
+                "dashboard", "all", session, adminModel, new RedirectAttributesModelMap());
+        assertEquals("school_pu_admin_dashboard", adminView);
+        assertNotNull(adminModel.getAttribute("systemSettings"));
+        assertNotNull(adminModel.getAttribute("activityTimeline"));
+        assertNotNull(adminModel.getAttribute("adminNotifications"));
+        @SuppressWarnings("unchecked")
+        List<AdminAccount> accounts = (List<AdminAccount>) adminModel.getAttribute("adminAccounts");
+        assertNotNull(accounts);
+        assertTrue(accounts.stream().allMatch(a -> a.getPasswordHash() == null));
+
+        // 3. Register student under School -> create approved Parent linked directly via student_ids
+        Route route101 = routeDao.findById(101);
+        assertNotNull(route101);
+        List<BusStop> stops = routeDao.findStopsByRouteId(101);
+        Integer stopId = stops.isEmpty() ? null : stops.get(0).getId();
+
+        schoolPuAdminController.addStudent(
+                "admflowstu", "admflowstu@transitx.local", "Flow Child", "SCH-FLOW-101",
+                "School", "9900112233", "school", "5th", "B", "PES Vidya Mandir",
+                101, route101.getAssignedBusId(), stopId, stopId, "07:50 AM", "03:45 PM",
+                "student123", session, new RedirectAttributesModelMap());
+        Student createdStu = userDao.findStudentsForSchoolAndPu().stream()
+                .filter(s -> "SCH-FLOW-101".equals(s.getRollNumber()))
+                .findFirst()
+                .orElse(null);
+        assertNotNull(createdStu);
+        assertEquals("PES Vidya Mandir", createdStu.getSchoolName());
+
+        schoolPuAdminController.addParent(
+                "admflowpar", "Flow Guardian", "admflowpar@transitx.local", "9800112233", "Shivamogga",
+                "APPROVED", "Mother", List.of(createdStu.getId()), "parent123",
+                session, new RedirectAttributesModelMap());
+        Parent createdParent = parentDao.findAllParents().stream()
+                .filter(p -> "admflowpar@transitx.local".equalsIgnoreCase(p.getEmail()))
+                .findFirst()
+                .orElse(null);
+        assertNotNull(createdParent);
+        assertEquals("APPROVED", createdParent.getApprovalStatus());
+        assertNotNull(createdParent.getChildren());
+        assertTrue(createdParent.getChildren().stream().anyMatch(m ->
+                createdStu.getId().equals(m.getStudentId()) && "Mother".equals(m.getRelationship())));
+
+        // 4. Broadcast admin notification & save system settings reflected in Parent Dashboard
+        schoolPuAdminController.sendParentNotification(
+                "PARENT", createdParent.getId(), null, null,
+                "Route Briefing", "Please arrive 5 mins early.", session, new RedirectAttributesModelMap());
+        schoolPuAdminController.saveSystemSettings(
+                "PES Vidya Academy", "+91-8182-222333", "+91-8182-444555", 75, 8,
+                session, new RedirectAttributesModelMap());
+        assertEquals("75", systemSettingsDao.getSettingsMap().get("gps_stale_seconds"));
+
+        MockHttpSession parentSession = new MockHttpSession();
+        parentSession.setAttribute("user_id", createdParent.getUserId());
+        parentSession.setAttribute("role", "parent");
+        ExtendedModelMap parentModel = new ExtendedModelMap();
+        String pView = schoolPuParentController.dashboard(null, parentSession, parentModel, new RedirectAttributesModelMap());
+        assertEquals("school_pu_parent_dashboard", pView);
+        assertEquals("+91-8182-222333", parentModel.getAttribute("school_office_phone"));
+        assertEquals("+91-8182-444555", parentModel.getAttribute("transport_admin_phone"));
+
+        // 5. CSV report export contains Flow Child and never exposes college records
+        ResponseEntity<String> transportCsv = schoolPuAdminController.exportReportCsv("transport", "school", session);
+        assertEquals(200, transportCsv.getStatusCode().value());
+        assertNotNull(transportCsv.getBody());
+        assertTrue(transportCsv.getBody().contains("SCH-FLOW-101"));
+        assertFalse(transportCsv.getBody().toLowerCase().contains(",college,"));
     }
 }

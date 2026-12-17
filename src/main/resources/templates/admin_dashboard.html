@@ -406,6 +406,10 @@
                 </div>
 
                 <div class="admin-sidebar-footer">
+                    <button type="button" class="sidebar-nav-btn" onclick="openAdminProfileModal()" style="margin-bottom: 0.35rem;">
+                        <i class="fa-solid fa-user-gear"></i>
+                        <span>My Profile (Email)</span>
+                    </button>
                     <a href="/logout" class="sidebar-nav-btn" style="color: #f87171;">
                         <i class="fa-solid fa-arrow-right-from-bracket"></i>
                         <span>Sign Out</span>
@@ -1303,10 +1307,6 @@
                         <div class="text-muted small font-semibold">NOT YET REGISTERED</div>
                         <div style="font-size: 1.8rem; font-weight: 800; color: #d97706;" th:text="${college_student_stats != null ? college_student_stats.not_registered : 0}">0</div>
                     </div>
-                    <div class="table-card" style="padding: 1.1rem 1.25rem; margin-bottom: 0; border-left: 4px solid #7c3aed;">
-                        <div class="text-muted small font-semibold">USN PENDING (1ST YEAR)</div>
-                        <div style="font-size: 1.8rem; font-weight: 800; color: #7c3aed;" th:text="${college_student_stats != null ? college_student_stats.usn_pending : 0}">0</div>
-                    </div>
                 </div>
 
                 <!-- Action Bar & Bulk Upload Card -->
@@ -1314,7 +1314,7 @@
                     <div class="table-card-header" style="flex-wrap: wrap; gap: 1rem;">
                         <div>
                             <h3><i class="fa-solid fa-file-excel text-success"></i> Bulk Import &amp; Manual Entry</h3>
-                            <p class="text-muted small">Add individual official records or upload Excel (.xlsx) / CSV rosters with duplicate &amp; validation preview. Leave USN blank for 1st-year students to auto-generate a Temporary Student ID.</p>
+                            <p class="text-muted small">Add individual official records or upload Excel (.xlsx) / CSV rosters with duplicate &amp; validation preview using Library Number.</p>
                         </div>
                         <div style="display: flex; gap: 0.5rem; flex-wrap: wrap; align-items: center;">
                             <button type="button" class="btn btn-primary" onclick="openModal('modalAddOfficialStudent')">
@@ -1350,13 +1350,12 @@
                                     <tr>
                                         <th>Row</th>
                                         <th>Full Name</th>
-                                        <th>USN</th>
+                                        <th>Library Number</th>
                                         <th>Department</th>
                                         <th>Year</th>
                                         <th>Email</th>
                                         <th>Phone</th>
                                         <th>Pickup Stop</th>
-                                        <th>USN Status</th>
                                         <th>Validation</th>
                                     </tr>
                                 </thead>
@@ -1378,12 +1377,10 @@
                                 <option value="all">All Records</option>
                                 <option value="registered">Registered Only</option>
                                 <option value="unregistered">Not Registered Only</option>
-                                <option value="usn_pending">USN Pending (1st Year)</option>
-                                <option value="verified">USN Verified</option>
                             </select>
                             <div class="table-search-box">
                                 <i class="fa-solid fa-magnifying-glass"></i>
-                                <input type="text" id="officialStudentSearch" class="table-search-input" placeholder="Search Name, USN, or Student ID..." onkeyup="filterOfficialStudentsTable()">
+                                <input type="text" id="officialStudentSearch" class="table-search-input" placeholder="Search Name, Library No, Email, or Dept..." onkeyup="filterOfficialStudentsTable()">
                             </div>
                         </div>
                     </div>
@@ -1392,36 +1389,22 @@
                         <table id="tableCollegeStudents" class="data-table">
                             <thead>
                                 <tr>
-                                    <th>ID</th>
-                                    <th>Student ID</th>
-                                    <th>USN</th>
+                                    <th>Library Number</th>
                                     <th>Full Name</th>
                                     <th>Dept &amp; Year</th>
                                     <th>Email &amp; Phone</th>
                                     <th>Pickup Stop</th>
-                                    <th>USN Status</th>
                                     <th>Registration</th>
-                                    <th>Admin PIN</th>
                                     <th>Actions</th>
                                 </tr>
                             </thead>
                             <tbody>
                                 <tr th:each="cs : ${official_students}"
-                                    th:data-search="${(cs.fullName ?: '') + ' ' + (cs.usn ?: '') + ' ' + (cs.studentId ?: '') + ' ' + (cs.email ?: '') + ' ' + (cs.department ?: '')}"
-                                    th:data-registered="${cs.registrationCompleted ? 'registered' : 'unregistered'}"
-                                    th:data-usnstatus="${cs.usnVerificationStatus == 'USN Pending' ? 'usn_pending' : 'verified'}">
-                                    <td th:text="'#' + ${cs.id}">#1</td>
-                                    <td><span class="font-mono small font-semibold" th:text="${cs.studentId}">PESITM-STU-001</span></td>
+                                    th:data-search="${(cs.fullName ?: '') + ' ' + (cs.libraryNumber ?: '') + ' ' + (cs.email ?: '') + ' ' + (cs.department ?: '')}"
+                                    th:data-registered="${cs.registrationCompleted ? 'registered' : 'unregistered'}">
                                     <td>
-                                        <span th:if="${cs.usn != null and !#strings.isEmpty(cs.usn)}" class="font-mono text-primary font-semibold" th:text="${cs.usn}">4PM22CS001</span>
-                                        <span th:if="${cs.usn == null or #strings.isEmpty(cs.usn)}" class="text-muted small">Not Assigned</span>
-                                        <div th:if="${cs.pendingUsn != null and !#strings.isEmpty(cs.pendingUsn)}" style="margin-top: 4px;">
-                                            <span class="badge badge-info" th:text="'Submitted: ' + ${cs.pendingUsn}">Submitted</span>
-                                            <form method="POST" th:action="@{'/admin/college-students/approve-usn/' + ${cs.id}}" style="display:inline-block; margin-top:3px;">
-                                                <input type="hidden" name="usn" th:value="${cs.pendingUsn}">
-                                                <button type="submit" class="btn btn-sm btn-success" style="padding: 2px 7px; font-size: 0.72rem;">Approve USN</button>
-                                            </form>
-                                        </div>
+                                        <span th:if="${cs.libraryNumber != null and !#strings.isEmpty(cs.libraryNumber)}" class="font-mono small font-semibold" th:text="${cs.libraryNumber}">LIB-2026-001</span>
+                                        <span th:unless="${cs.libraryNumber != null and !#strings.isEmpty(cs.libraryNumber)}" class="text-muted small">--</span>
                                     </td>
                                     <td><strong th:text="${cs.fullName}">Student Name</strong></td>
                                     <td>
@@ -1434,20 +1417,8 @@
                                     </td>
                                     <td><span class="small" th:text="${cs.pickupStop != null and !#strings.isEmpty(cs.pickupStop) ? cs.pickupStop : '--'}">--</span></td>
                                     <td>
-                                        <span th:if="${cs.usnVerificationStatus == 'Verified'}" class="badge badge-success">Verified</span>
-                                        <span th:unless="${cs.usnVerificationStatus == 'Verified'}" class="badge badge-warning">USN Pending</span>
-                                    </td>
-                                    <td>
                                         <span th:if="${cs.registrationCompleted}" class="badge badge-success"><i class="fa-solid fa-check-circle"></i> Registered</span>
                                         <span th:unless="${cs.registrationCompleted}" class="badge badge-danger"><i class="fa-regular fa-clock"></i> Not Registered</span>
-                                    </td>
-                                    <td>
-                                        <div style="display:flex; align-items:center; gap:4px;">
-                                            <code th:id="'adminPinCode-' + ${cs.id}" style="background:#f1f5f9; padding:2px 6px; border-radius:4px; font-weight:700;" th:text="${cs.adminVerificationCode}">123456</code>
-                                            <button type="button" class="btn btn-sm btn-outline-secondary" th:onclick="'regenerateOfficialPin(' + ${cs.id} + ')'" title="Regenerate Admin Verification PIN" style="padding: 2px 6px;">
-                                                <i class="fa-solid fa-rotate"></i>
-                                            </button>
-                                        </div>
                                     </td>
                                     <td>
                                         <div class="btn-group" style="display:flex; gap:4px; align-items:center;">
@@ -1455,6 +1426,7 @@
                                                     th:data-id="${cs.id}"
                                                     th:data-name="${cs.fullName}"
                                                     th:data-usn="${cs.usn ?: ''}"
+                                                    th:data-library="${cs.libraryNumber ?: ''}"
                                                     th:data-dept="${cs.department}"
                                                     th:data-year="${cs.yearOfStudy}"
                                                     th:data-email="${cs.email}"
@@ -1473,7 +1445,7 @@
                                     </td>
                                 </tr>
                                 <tr th:if="${#lists.isEmpty(official_students)}">
-                                    <td colspan="11" class="text-center py-4 text-muted">No official college student records added yet. Use Add Official Student or Bulk Import above.</td>
+                                    <td colspan="7" class="text-center py-4 text-muted">No official college student records added yet. Use Add Official Student or Bulk Import above.</td>
                                 </tr>
                             </tbody>
                         </table>
@@ -2541,8 +2513,8 @@
                                 <input type="text" name="full_name" class="form-control" placeholder="e.g., Riya Sharma" required>
                             </div>
                             <div class="form-group col-half">
-                                <label>USN (Leave blank for 1st Year)</label>
-                                <input type="text" name="usn" class="form-control" placeholder="e.g., 4PM23CS042">
+                                <label>Library Number</label>
+                                <input type="text" name="library_number" class="form-control" placeholder="e.g., LIB-2026-001">
                             </div>
                         </div>
                         <div class="form-row">
@@ -2587,6 +2559,46 @@
         </div>
     </div>
 
+    <!-- Modal: Admin Profile & Verified Email Update -->
+    <div id="modalAdminProfile" class="custom-modal">
+        <div class="modal-dialog" style="max-width: 480px;">
+            <div class="modal-content">
+                <div class="modal-header">
+                    <h4><i class="fa-solid fa-user-shield"></i> Admin Profile &amp; Email</h4>
+                    <button type="button" class="modal-close-btn" onclick="closeModal('modalAdminProfile')">&times;</button>
+                </div>
+                <form onsubmit="submitAdminEmailChange(event)">
+                    <input type="hidden" id="admProfileCsrfToken" th:value="${admin_csrf_token}">
+                    <div class="modal-body">
+                        <div style="background: #f8fafc; border: 1px solid #e2e8f0; border-radius: 10px; padding: 0.85rem 1rem; margin-bottom: 1rem; font-size: 0.88rem;">
+                            <div style="margin-bottom: 0.35rem;"><strong>Name:</strong> <span th:text="${current_admin != null ? current_admin.name : session.full_name}">Admin</span></div>
+                            <div style="margin-bottom: 0.35rem;"><strong>Username:</strong> <span th:text="${current_admin != null && current_admin.username != null ? current_admin.username : session.username}">admin</span></div>
+                            <div><strong>Stored Email:</strong> <span id="admCurrentEmailDisplay" th:text="${current_admin != null ? current_admin.email : ''}">admin@example.com</span></div>
+                        </div>
+
+                        <div id="admProfileAlert" style="display: none; padding: 0.65rem 0.85rem; border-radius: 8px; font-size: 0.85rem; margin-bottom: 0.85rem;"></div>
+
+                        <div class="form-group mb-3">
+                            <label>New Email Address *</label>
+                            <input type="email" id="admProfileNewEmail" class="form-control" placeholder="Enter your new real email address" required>
+                        </div>
+                        <div class="form-group mb-2">
+                            <label>Current Password *</label>
+                            <input type="password" id="admProfileCurrentPwd" class="form-control" placeholder="Verify with your current password" autocomplete="current-password" required>
+                        </div>
+                        <p class="small text-muted mb-0">
+                            A confirmation link will be sent to your new email address. Your email updates after you click that link.
+                        </p>
+                    </div>
+                    <div class="modal-footer">
+                        <button type="button" class="btn btn-secondary" onclick="closeModal('modalAdminProfile')">Close</button>
+                        <button type="submit" id="btnAdmEmailSave" class="btn btn-primary"><i class="fa-solid fa-envelope-circle-check"></i> Send Confirmation Link</button>
+                    </div>
+                </form>
+            </div>
+        </div>
+    </div>
+
     <!-- Modal: Edit Official College Student -->
     <div id="modalEditOfficialStudent" class="custom-modal">
         <div class="modal-dialog">
@@ -2603,8 +2615,8 @@
                                 <input type="text" id="editOfficialName" name="full_name" class="form-control" required>
                             </div>
                             <div class="form-group col-half">
-                                <label>USN (Leave blank for USN Pending)</label>
-                                <input type="text" id="editOfficialUsn" name="usn" class="form-control">
+                                <label>Library Number</label>
+                                <input type="text" id="editOfficialLibrary" name="library_number" class="form-control" placeholder="e.g., LIB-2026-001">
                             </div>
                         </div>
                         <div class="form-row">
@@ -4680,7 +4692,7 @@
             const id = btn.getAttribute('data-id');
             document.getElementById('editOfficialStudentForm').action = '/admin/college-students/edit/' + id;
             document.getElementById('editOfficialName').value = btn.getAttribute('data-name') || '';
-            document.getElementById('editOfficialUsn').value = btn.getAttribute('data-usn') || '';
+            document.getElementById('editOfficialLibrary').value = btn.getAttribute('data-library') || '';
             document.getElementById('editOfficialDept').value = btn.getAttribute('data-dept') || '';
             document.getElementById('editOfficialYear').value = btn.getAttribute('data-year') || '1st Year';
             document.getElementById('editOfficialEmail').value = btn.getAttribute('data-email') || '';
@@ -4761,12 +4773,14 @@
                     return;
                 }
                 pendingBulkStudentRows = data.rows || [];
-                summaryEl.innerHTML = `<div class="alert alert-info" style="display:flex; gap:1rem; flex-wrap:wrap;">
-                    <strong>Preview Complete:</strong>
-                    <span>Total: ${data.total_rows}</span>
-                    <span class="text-success font-semibold">Valid: ${data.valid_count}</span>
-                    <span class="text-danger font-semibold">Rejected / Duplicates: ${data.invalid_count}</span>
-                    <span style="color:#7c3aed;" class="font-semibold">USN Pending (1st Year): ${data.pending_usn_count}</span>
+                summaryEl.innerHTML = `<div class="alert alert-info" style="display:flex; gap:1rem; flex-wrap:wrap; align-items:center; justify-content:space-between;">
+                    <div style="display:flex; gap:1rem; flex-wrap:wrap; align-items:center;">
+                        <strong>Preview Complete:</strong>
+                        <span>Total: ${data.total_rows}</span>
+                        <span class="text-success font-semibold">Valid: ${data.valid_count}</span>
+                        <span class="text-danger font-semibold">Rejected / Duplicates: ${data.invalid_count}</span>
+                    </div>
+                    ${data.valid_count > 0 ? `<button type="button" class="btn btn-sm btn-success" onclick="confirmOfficialStudentImport()"><i class="fa-solid fa-cloud-arrow-up"></i> Import Valid Records (${data.valid_count})</button>` : ''}
                 </div>`;
 
                 const tbody = document.getElementById('uploadPreviewTbody');
@@ -4774,13 +4788,12 @@
                     <tr style="background:${r.valid ? '#f0fdf4' : '#fef2f2'};">
                         <td>${r.row_number}</td>
                         <td>${escapeHtmlText(r.full_name)}</td>
-                        <td class="font-mono">${escapeHtmlText(r.usn || 'Auto Temp ID')}</td>
+                        <td class="font-mono">${escapeHtmlText(r.library_number || '--')}</td>
                         <td>${escapeHtmlText(r.department)}</td>
                         <td>${escapeHtmlText(r.year_of_study)}</td>
                         <td>${escapeHtmlText(r.email)}</td>
                         <td>${escapeHtmlText(r.phone)}</td>
                         <td>${escapeHtmlText(r.pickup_stop || '--')}</td>
-                        <td><span class="badge ${r.usn_status === 'Verified' ? 'badge-success' : 'badge-warning'}">${escapeHtmlText(r.usn_status)}</span></td>
                         <td>${r.valid ? '<span class="badge badge-success">Valid</span>' : '<span class="badge badge-danger">' + escapeHtmlText(r.error) + '</span>'}</td>
                     </tr>
                 `).join('');
@@ -4811,9 +4824,13 @@
                 summaryEl.innerHTML = `<div class="alert alert-success">
                     <strong>Import Finished:</strong> ${data.imported_count} imported successfully, ${data.failed_count} failed/skipped.
                     ${failedMsg ? '<div class="small mt-1" style="color:#991b1b;">' + failedMsg + '</div>' : ''}
+                    ${data.imported_count > 0 ? '<div class="small mt-1">Refreshing Official Records table...</div>' : ''}
                     <div class="mt-2"><a href="/admin/dashboard?tab=college-students" class="btn btn-sm btn-primary">Refresh Official Records</a></div>
                 </div>`;
                 document.getElementById('btnConfirmImport').style.display = 'none';
+                if (data.imported_count > 0) {
+                    setTimeout(() => { window.location.href = '/admin/dashboard?tab=college-students'; }, 900);
+                }
             } catch (err) {
                 summaryEl.innerHTML = '<div class="alert alert-danger">Import request failed.</div>';
             }
@@ -4834,6 +4851,72 @@
                 if (btn) btn.click();
             }
         });
+
+        function openAdminProfileModal() {
+            const box = document.getElementById('admProfileAlert');
+            if (box) { box.style.display = 'none'; box.textContent = ''; }
+            const emailInp = document.getElementById('admProfileNewEmail');
+            const pwdInp = document.getElementById('admProfileCurrentPwd');
+            if (emailInp) emailInp.value = '';
+            if (pwdInp) pwdInp.value = '';
+            openModal('modalAdminProfile');
+        }
+
+        async function submitAdminEmailChange(e) {
+            if (e) e.preventDefault();
+            const newEmail = (document.getElementById('admProfileNewEmail')?.value || '').trim();
+            const currentPassword = document.getElementById('admProfileCurrentPwd')?.value || '';
+            const csrf = document.getElementById('admProfileCsrfToken')?.value || '';
+            const box = document.getElementById('admProfileAlert');
+            const btn = document.getElementById('btnAdmEmailSave');
+
+            if (btn) btn.disabled = true;
+            if (box) { box.style.display = 'none'; box.textContent = ''; }
+
+            try {
+                const resp = await fetch('/admin/profile/email-change', {
+                    method: 'POST',
+                    credentials: 'same-origin',
+                    headers: {
+                        'Content-Type': 'application/json',
+                        'Accept': 'application/json',
+                        'X-CSRF-Token': csrf
+                    },
+                    body: JSON.stringify({ new_email: newEmail, current_password: currentPassword })
+                });
+                const raw = await resp.text();
+                const data = raw ? JSON.parse(raw) : {};
+                if (!resp.ok || !data.success) {
+                    if (box) {
+                        box.style.display = 'block';
+                        box.style.background = '#fef2f2';
+                        box.style.border = '1px solid #fecaca';
+                        box.style.color = '#b91c1c';
+                        box.textContent = data.error || 'Could not initiate email update.';
+                    }
+                    return;
+                }
+                if (box) {
+                    box.style.display = 'block';
+                    box.style.background = '#ecfdf5';
+                    box.style.border = '1px solid #a7f3d0';
+                    box.style.color = '#065f46';
+                    box.textContent = data.message;
+                }
+                const pwdInp = document.getElementById('admProfileCurrentPwd');
+                if (pwdInp) pwdInp.value = '';
+            } catch (_) {
+                if (box) {
+                    box.style.display = 'block';
+                    box.style.background = '#fef2f2';
+                    box.style.border = '1px solid #fecaca';
+                    box.style.color = '#b91c1c';
+                    box.textContent = 'Network error sending confirmation link.';
+                }
+            } finally {
+                if (btn) btn.disabled = false;
+            }
+        }
     </script>
 </body>
 </html>

@@ -75,6 +75,7 @@ public class AdminController {
         boolean isSuperAdmin = adminAuthService.isSuperAdmin(currentAdmin);
         model.addAttribute("current_admin", currentAdmin);
         model.addAttribute("is_super_admin", isSuperAdmin);
+        model.addAttribute("admin_csrf_token", AdminPasswordResetController.ensureAdminCsrfToken(session));
         if (isSuperAdmin) {
             List<AdminAccount> allAdmins = adminAuthService.listAllAdmins();
             List<AdminAccount> pendingAdmins = adminAuthService.listPendingAdmins();
@@ -683,6 +684,7 @@ public class AdminController {
     public String addOfficialCollegeStudent(
             @RequestParam("full_name") String fullName,
             @RequestParam(value = "usn", required = false) String usn,
+            @RequestParam(value = "library_number", required = false) String libraryNumber,
             @RequestParam("department") String department,
             @RequestParam("year_of_study") String yearOfStudy,
             @RequestParam("email") String email,
@@ -693,7 +695,7 @@ public class AdminController {
         if (!isAdmin(session)) return "redirect:/login";
 
         String validationErr = collegeStudentService.validateAdminStudentInput(
-                fullName, usn, department, yearOfStudy, email, phone, null);
+                fullName, usn, libraryNumber, department, yearOfStudy, email, phone, null);
         if (validationErr != null) {
             redirectAttributes.addFlashAttribute("error", validationErr);
             return "redirect:/admin/dashboard?tab=college-students";
@@ -701,10 +703,10 @@ public class AdminController {
 
         try {
             OfficialCollegeStudent created = collegeStudentDao.createOfficialStudent(
-                    fullName, usn, department, yearOfStudy, email, phone, pickupStop, null);
+                    fullName, usn, libraryNumber, department, yearOfStudy, email, phone, pickupStop, null);
             String msg = "Added official student: " + created.getFullName()
                     + " (Student ID: " + created.getStudentId()
-                    + ", USN Status: " + created.getUsnVerificationStatus() + ")";
+                    + (created.getLibraryNumber() != null ? ", Library No: " + created.getLibraryNumber() : "") + ")";
             redirectAttributes.addFlashAttribute("success", msg);
         } catch (Exception e) {
             redirectAttributes.addFlashAttribute("error", "Could not add student record: " + e.getMessage());
@@ -717,6 +719,7 @@ public class AdminController {
             @PathVariable("id") int id,
             @RequestParam("full_name") String fullName,
             @RequestParam(value = "usn", required = false) String usn,
+            @RequestParam(value = "library_number", required = false) String libraryNumber,
             @RequestParam("department") String department,
             @RequestParam("year_of_study") String yearOfStudy,
             @RequestParam("email") String email,
@@ -727,14 +730,14 @@ public class AdminController {
         if (!isAdmin(session)) return "redirect:/login";
 
         String validationErr = collegeStudentService.validateAdminStudentInput(
-                fullName, usn, department, yearOfStudy, email, phone, id);
+                fullName, usn, libraryNumber, department, yearOfStudy, email, phone, id);
         if (validationErr != null) {
             redirectAttributes.addFlashAttribute("error", validationErr);
             return "redirect:/admin/dashboard?tab=college-students";
         }
 
         try {
-            collegeStudentDao.updateOfficialStudent(id, fullName, usn, department, yearOfStudy, email, phone, pickupStop);
+            collegeStudentDao.updateOfficialStudent(id, fullName, usn, libraryNumber, department, yearOfStudy, email, phone, pickupStop);
             redirectAttributes.addFlashAttribute("success", "Official student record updated.");
         } catch (Exception e) {
             redirectAttributes.addFlashAttribute("error", "Failed to update student: " + e.getMessage());

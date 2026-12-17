@@ -17,14 +17,17 @@
     };
 
     const TAB_TITLES = {
-        live: 'Live fleet',
-        buses: 'Buses',
-        drivers: 'Drivers',
-        students: 'Students',
-        parents: 'Parents',
-        routes: 'Routes and stops',
-        assignments: 'Assignments',
-        history: 'Trip history'
+        dashboard: 'Transport Dashboard',
+        buses: 'Manage Buses & Drivers',
+        routes: 'Manage Routes & Stops',
+        students: 'Manage Students',
+        parents: 'Manage Parents',
+        live: 'Live GPS Tracking',
+        assignments: 'Route Assignments & Replacements',
+        safety: 'Child Safety Events',
+        notifications: 'Parent Notifications',
+        reports: 'Transport & Safety Reports',
+        settings: 'Admin & System Settings'
     };
 
     function escapeHtml(str) {
@@ -108,12 +111,12 @@
         });
 
         const countByPane = [
-            ['#pane-buses tbody tr[data-category-item]', 'badge-buses'],
-            ['#pane-drivers tbody tr[data-category-item]', 'badge-drivers'],
+            ['#pane-buses #busesMainTable tbody tr[data-category-item]', 'badge-buses'],
             ['#pane-students tbody tr[data-category-item]', 'badge-students'],
             ['#pane-parents tbody tr[data-category-item]', 'badge-parents'],
             ['#pane-routes .sp-route-card[data-category-item]', 'badge-routes'],
-            ['#pane-assignments #assignmentsMainTable tbody tr[data-category-item]', 'badge-assignments']
+            ['#pane-assignments #assignmentsMainTable tbody tr[data-category-item]', 'badge-assignments'],
+            ['#pane-safety tbody tr[data-category-item]', 'badge-safety']
         ];
 
         countByPane.forEach(([sel, badgeId]) => {
@@ -121,6 +124,12 @@
             const visCount = rows.filter(r => matchesCategory(r.getAttribute('data-category-item'))).length;
             const badge = document.getElementById(badgeId);
             if (badge) badge.textContent = String(visCount);
+        });
+
+        // Update Report CSV links to match selected category
+        [['btnExportTrips', 'trips'], ['btnExportSafety', 'safety'], ['btnExportTransport', 'transport']].forEach(([elId, type]) => {
+            const a = document.getElementById(elId);
+            if (a) a.href = `/school-pu/admin/reports/export?type=${type}&cat=${encodeURIComponent(cat)}`;
         });
 
         syncUrlParam('cat', cat);
@@ -354,6 +363,46 @@
         setText('kpiParentsSub', `${kpis.childrenUnlinked} children unlinked`);
         setText('kpiNeedsAttention', String(kpis.needsAttention));
         setText('kpiAttentionSub', `${kpis.delayedCount} delay, ${kpis.gpsLostCount} GPS lost`);
+
+        // Sync Dashboard overview cards too
+        setText('dashKpiActive', `${kpis.activeTrips} / ${kpis.totalBuses}`);
+        setText('dashKpiActiveSub', `${kpis.idleBuses} idle`);
+        setText('dashKpiStudents', String(kpis.studentsAssigned));
+        setText('dashKpiStudentsSub', `${kpis.studentsWithoutBus} unassigned`);
+        setText('dashKpiParents', String(kpis.parentsLinked));
+        setText('dashKpiParentsSub', `${kpis.childrenUnlinked} unlinked children`);
+        setText('dashKpiAlerts', String(kpis.needsAttention));
+        setText('dashKpiAlertsSub', `${kpis.delayedCount} delayed · ${kpis.gpsLostCount} GPS lost`);
+    }
+
+    function renderDashboardBusSummary(buses) {
+        const tbody = document.getElementById('dashBusStatusBody');
+        if (!tbody) return;
+        if (!buses || buses.length === 0) {
+            tbody.innerHTML = '<tr><td colspan="5" class="sp-empty-state">No buses in selected category.</td></tr>';
+            return;
+        }
+        tbody.innerHTML = buses.map(b => {
+            let pill = '<span class="sp-pill grey">Idle</span>';
+            if (b.onTrip) {
+                if (b.gpsLost) pill = '<span class="sp-pill red">GPS lost</span>';
+                else if (b.delayed) pill = '<span class="sp-pill amber">Delayed</span>';
+                else pill = '<span class="sp-pill green">Live on route</span>';
+            } else if (b.stateTag === 'in_repair') {
+                pill = '<span class="sp-pill red">In repair</span>';
+            } else if (b.stateTag === 'out_of_service') {
+                pill = '<span class="sp-pill grey">Out of service</span>';
+            }
+            return `
+                <tr>
+                    <td><strong>${escapeHtml(b.busNumber)}</strong></td>
+                    <td>${escapeHtml(b.routeName || '--')}</td>
+                    <td>${escapeHtml(b.driverName || '--')}</td>
+                    <td>${escapeHtml(b.updatedLabel || '--')}</td>
+                    <td>${pill}</td>
+                </tr>
+            `;
+        }).join('');
     }
 
     function renderAlerts(alerts) {
@@ -432,6 +481,7 @@
 
             state.lastOverview = data;
             renderKpis(data.kpis);
+            renderDashboardBusSummary(data.buses);
             renderRoutesAndMarkers(data);
             renderAlerts(data.alerts);
             renderTodaysTrips(data.todaysTrips);
@@ -516,6 +566,8 @@
         document.getElementById('esCat').value = (btn.getAttribute('data-cat') || 'school').toLowerCase();
         document.getElementById('esGrade').value = btn.getAttribute('data-grade') || '';
         document.getElementById('esSec').value = btn.getAttribute('data-sec') || '';
+        const schEl = document.getElementById('esSchoolName');
+        if (schEl) schEl.value = btn.getAttribute('data-school') || '';
         const routeSel = document.getElementById('esRouteId');
         routeSel.value = btn.getAttribute('data-route-id') || '';
         document.getElementById('esBusId').value = btn.getAttribute('data-bus-id') || '';
@@ -867,9 +919,30 @@
         openModal('assignmentModal');
     }
 
+    function filterSafetyEvents() {
+        const typeFilter = (document.getElementById('safetyTypeFilter')?.value || 'ALL').toUpperCase();
+        const search = (document.getElementById('safetySearchInput')?.value || '').trim().toLowerCase();
+        document.querySelectorAll('#safetyEventsTable tbody tr[data-category-item]').forEach(tr => {
+            const catMatch = matchesCategory(tr.getAttribute('data-category-item'));
+            const evType = (tr.getAttribute('data-ev-type') || '').toUpperCase();
+            const txt = (tr.textContent || '').toLowerCase();
+            const typeMatch = typeFilter === 'ALL' || evType === typeFilter;
+            const searchMatch = !search || txt.includes(search);
+            tr.style.display = (catMatch && typeMatch && searchMatch) ? '' : 'none';
+        });
+    }
+
+    function toggleNotifScopeFields() {
+        const scope = (document.getElementById('notifScopeSelect')?.value || 'ALL').toUpperCase();
+        const rWrap = document.getElementById('notifRouteWrap');
+        const pWrap = document.getElementById('notifParentWrap');
+        if (rWrap) rWrap.style.display = scope === 'ROUTE' ? '' : 'none';
+        if (pWrap) pWrap.style.display = scope === 'PARENT' ? '' : 'none';
+    }
+
     function init() {
         const root = document.getElementById('spAdminApp');
-        const initialTab = root ? (root.getAttribute('data-initial-tab') || 'live') : 'live';
+        const initialTab = root ? (root.getAttribute('data-initial-tab') || 'dashboard') : 'dashboard';
         const initialCat = root ? (root.getAttribute('data-initial-cat') || 'all') : 'all';
 
         const urlParams = new URLSearchParams(window.location.search);
@@ -892,6 +965,17 @@
         const amMode = document.getElementById('amMode');
         if (amBus) amBus.addEventListener('change', updateAssignmentCapacityWarning);
         if (amMode) amMode.addEventListener('change', toggleAssignmentTempDates);
+
+        const sType = document.getElementById('safetyTypeFilter');
+        const sSearch = document.getElementById('safetySearchInput');
+        if (sType) sType.addEventListener('change', filterSafetyEvents);
+        if (sSearch) sSearch.addEventListener('input', filterSafetyEvents);
+
+        const nScope = document.getElementById('notifScopeSelect');
+        if (nScope) {
+            nScope.addEventListener('change', toggleNotifScopeFields);
+            toggleNotifScopeFields();
+        }
 
         const menuBtn = document.getElementById('spMobileMenuBtn');
         const closeBtn = document.getElementById('spMobileCloseBtn');
@@ -948,7 +1032,8 @@
         openAddStopForRoute,
         openEditRouteModal,
         openEditStopModal,
-        openRouteAssignmentModal
+        openRouteAssignmentModal,
+        filterSafetyEvents
     };
 
     document.addEventListener('DOMContentLoaded', init);

@@ -23,6 +23,13 @@ public class ParentStudentMap {
     private String studentGrade;
     private String studentSection;
     private String studentPhone;
+    private String schoolName;
+    private String studentPhotoUrl;
+
+    public String getSchoolName() { return schoolName; }
+    public void setSchoolName(String schoolName) { this.schoolName = schoolName; }
+    public String getStudentPhotoUrl() { return studentPhotoUrl; }
+    public void setStudentPhotoUrl(String studentPhotoUrl) { this.studentPhotoUrl = studentPhotoUrl; }
 
     // Joined bus & route & stops
     private String busNumber;

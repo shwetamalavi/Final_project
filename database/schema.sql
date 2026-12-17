@@ -298,6 +298,7 @@ CREATE TABLE IF NOT EXISTS admins (
     approved_by INT NULL,
     approved_date TIMESTAMP NULL,
     active_status BOOLEAN NOT NULL DEFAULT FALSE,
+    session_version INT NOT NULL DEFAULT 1,
     CONSTRAINT fk_admin_user FOREIGN KEY (user_id)
         REFERENCES users(id) ON DELETE SET NULL,
     CONSTRAINT fk_admin_approved_by FOREIGN KEY (approved_by)
@@ -326,4 +327,56 @@ CREATE TABLE IF NOT EXISTS trip_route_changes (
     CONSTRAINT fk_rc_trip FOREIGN KEY (trip_id)
         REFERENCES trips(id) ON DELETE CASCADE,
     INDEX idx_rc_trip_time (trip_id, created_at)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4;
+
+-- ====================================================================
+-- Table 15: admin_password_reset_tokens
+-- Single-use SHA-256 hashed tokens for Admin password reset (15-min expiry).
+-- ====================================================================
+CREATE TABLE IF NOT EXISTS admin_password_reset_tokens (
+    id INT AUTO_INCREMENT PRIMARY KEY,
+    admin_id INT NOT NULL,
+    token_hash CHAR(64) NOT NULL,
+    used BOOLEAN NOT NULL DEFAULT FALSE,
+    invalidated BOOLEAN NOT NULL DEFAULT FALSE,
+    expires_at TIMESTAMP NOT NULL,
+    used_at TIMESTAMP NULL,
+    created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
+    INDEX idx_aprt_hash (token_hash),
+    INDEX idx_aprt_admin (admin_id, used, invalidated),
+    CONSTRAINT fk_aprt_admin FOREIGN KEY (admin_id)
+        REFERENCES admins(admin_id) ON DELETE CASCADE
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4;
+
+-- ====================================================================
+-- Table 16: admin_password_reset_rate_limits
+-- Rate limiting for POST /admin/forgot-password (5 reqs / 15 mins per IP & account).
+-- ====================================================================
+CREATE TABLE IF NOT EXISTS admin_password_reset_rate_limits (
+    id BIGINT AUTO_INCREMENT PRIMARY KEY,
+    identifier_key VARCHAR(160) NOT NULL,
+    ip_address VARCHAR(64) NOT NULL,
+    requested_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
+    INDEX idx_aprr_id_time (identifier_key, requested_at DESC),
+    INDEX idx_aprr_ip_time (ip_address, requested_at DESC)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4;
+
+-- ====================================================================
+-- Table 17: admin_email_change_tokens
+-- Single-use SHA-256 hashed verification tokens for Admin email updates.
+-- ====================================================================
+CREATE TABLE IF NOT EXISTS admin_email_change_tokens (
+    id INT AUTO_INCREMENT PRIMARY KEY,
+    admin_id INT NOT NULL,
+    new_email VARCHAR(120) NOT NULL,
+    token_hash CHAR(64) NOT NULL,
+    used BOOLEAN NOT NULL DEFAULT FALSE,
+    invalidated BOOLEAN NOT NULL DEFAULT FALSE,
+    expires_at TIMESTAMP NOT NULL,
+    used_at TIMESTAMP NULL,
+    created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
+    INDEX idx_aect_hash (token_hash),
+    INDEX idx_aect_admin (admin_id, used, invalidated),
+    CONSTRAINT fk_aect_admin FOREIGN KEY (admin_id)
+        REFERENCES admins(admin_id) ON DELETE CASCADE
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4;

@@ -5,6 +5,7 @@ import edu.pesit.bustracker.dao.DriverDao;
 import edu.pesit.bustracker.dao.LocationDao;
 import edu.pesit.bustracker.dao.RouteAssignmentDao;
 import edu.pesit.bustracker.dao.RouteDao;
+import edu.pesit.bustracker.dao.SafetyNotificationDao;
 import edu.pesit.bustracker.dao.TripDao;
 import edu.pesit.bustracker.model.Bus;
 import edu.pesit.bustracker.model.BusStop;
@@ -12,6 +13,7 @@ import edu.pesit.bustracker.model.Driver;
 import edu.pesit.bustracker.model.Route;
 import edu.pesit.bustracker.model.Trip;
 import edu.pesit.bustracker.service.DynamicRoutingService;
+import edu.pesit.bustracker.service.HaversineService;
 import edu.pesit.bustracker.service.LiveLocationStreamService;
 import jakarta.servlet.http.Cookie;
 import jakarta.servlet.http.HttpServletRequest;
@@ -38,11 +40,14 @@ public class DriverController {
     private final TripDao tripDao;
     private final LocationDao locationDao;
     private final RouteAssignmentDao routeAssignmentDao;
+    private final SafetyNotificationDao safetyNotificationDao;
+    private final HaversineService haversineService;
     private final LiveLocationStreamService liveLocationStreamService;
     private final DynamicRoutingService dynamicRoutingService;
 
     public DriverController(DriverDao driverDao, BusDao busDao, RouteDao routeDao, TripDao tripDao,
             LocationDao locationDao, RouteAssignmentDao routeAssignmentDao,
+            SafetyNotificationDao safetyNotificationDao, HaversineService haversineService,
             LiveLocationStreamService liveLocationStreamService,
             DynamicRoutingService dynamicRoutingService) {
         this.driverDao = driverDao;
@@ -51,6 +56,8 @@ public class DriverController {
         this.tripDao = tripDao;
         this.locationDao = locationDao;
         this.routeAssignmentDao = routeAssignmentDao;
+        this.safetyNotificationDao = safetyNotificationDao;
+        this.haversineService = haversineService;
         this.liveLocationStreamService = liveLocationStreamService;
         this.dynamicRoutingService = dynamicRoutingService;
     }
@@ -98,6 +105,7 @@ public class DriverController {
         model.addAttribute("buses", availableBuses);
         model.addAttribute("routes", routes);
         model.addAttribute("recent_trips", recentTrips);
+        model.addAttribute("is_school_pu", RouteAssignmentDao.isSchoolOrPuCategory(driver.getCategory()));
         model.addAttribute("app_title", "TRANSITX-Real-Time bus Tracking and ETA System");
         model.addAttribute("college_name", "PES Institute of Technology (PESIT)");
 
@@ -209,6 +217,15 @@ public class DriverController {
             try {
                 dynamicRoutingService.ensureOriginalRouteGeometry(route);
             } catch (Exception ignored) {}
+            if (RouteAssignmentDao.isSchoolOrPuCategory(route.getCategory()) || RouteAssignmentDao.isSchoolOrPuCategory(bus.getCategory())) {
+                safetyNotificationDao.notifyParentsOnTripLifecycle(
+                        trip, "TRIP_STARTED",
+                        "School Bus Started Trip",
+                        "Bus " + bus.getBusNumber() + " (" + route.getRouteName() + ") has started its trip.",
+                        "bus",
+                        "trip:" + trip.getId() + ":STARTED"
+                );
+            }
             resp.put("success", true);
             resp.put("message", "Trip started successfully. This device is the authorized GPS broadcaster.");
             resp.put("trip", trip);
@@ -278,6 +295,18 @@ public class DriverController {
             }
             endEvent.put("timestamp", java.time.Instant.now().toString());
             liveLocationStreamService.broadcastLocation(endEvent);
+            if (endedTrip != null) {
+                Route endedRoute = endedTrip.getRouteId() != null ? routeDao.findById(endedTrip.getRouteId()) : null;
+                if (endedRoute != null && RouteAssignmentDao.isSchoolOrPuCategory(endedRoute.getCategory())) {
+                    safetyNotificationDao.notifyParentsOnTripLifecycle(
+                            endedTrip, "TRIP_COMPLETED",
+                            "Trip Completed",
+                            "School bus " + endedTrip.getBusNumber() + " has completed its trip.",
+                            "check-circle",
+                            "trip:" + endedTrip.getId() + ":COMPLETED"
+                    );
+                }
+            }
             resp.put("success", true);
             resp.put("message", "Trip ended successfully. GPS ownership cleared and bus is now idle.");
             return ResponseEntity.ok(resp);
@@ -451,6 +480,14 @@ public class DriverController {
             liveEvent.put("updatedAtMs", fixMs);
             liveLocationStreamService.broadcastLocation(liveEvent);
 
+            // Check approaching stop alerts for linked School/PU students (never auto-marks boarding!)
+            try {
+                Route activeRoute = activeTrip.getRouteId() != null ? routeDao.findById(activeTrip.getRouteId()) : null;
+                if (activeRoute != null && RouteAssignmentDao.isSchoolOrPuCategory(activeRoute.getCategory())) {
+                    evaluateApproachingStopNotifications(activeTrip, lat.doubleValue(), lon.doubleValue());
+                }
+            } catch (Exception ignored) {}
+
             resp.put("success", true);
             resp.put("updated_at_ms", fixMs);
             resp.put("message", "Location broadcast recorded.");
@@ -463,6 +500,104 @@ public class DriverController {
             resp.put("success", false);
             resp.put("error", "Invalid telemetry data: " + e.getMessage());
             return ResponseEntity.badRequest().body(resp);
+        }
+    }
+
+    private void evaluateApproachingStopNotifications(Trip trip, double busLat, double busLon) {
+        List<Map<String, Object>> roster = safetyNotificationDao.findRosterForTrip(trip.getId(), trip.getRouteId(), trip.getBusId());
+        for (Map<String, Object> stu : roster) {
+            Integer studentId = stu.get("student_id") instanceof Number n ? n.intValue() : null;
+            if (studentId == null) continue;
+            String safetyStatus = String.valueOf(stu.get("safety_status"));
+            String stuName = String.valueOf(stu.get("student_name"));
+
+            if ("NOT_BOARDED".equals(safetyStatus) && stu.get("pickup_stop_id") instanceof Number psIdNum) {
+                BusStop pickup = routeDao.findStopById(psIdNum.intValue());
+                if (pickup != null && pickup.getLatitude() != null && pickup.getLongitude() != null) {
+                    double distKm = haversineService.calculateDistance(busLat, busLon, pickup.getLatitude().doubleValue(), pickup.getLongitude().doubleValue());
+                    if (distKm <= 1.0) {
+                        safetyNotificationDao.notifyParentsOnTripLifecycle(
+                                trip, "APPROACHING_PICKUP",
+                                "Bus Approaching Pickup Stop",
+                                "Bus " + trip.getBusNumber() + " is within 1 km of " + stuName + "'s pickup stop (" + pickup.getStopName() + ").",
+                                "location-dot",
+                                "trip:" + trip.getId() + ":APPROACHING_PICKUP:" + studentId
+                        );
+                    }
+                }
+            } else if ("BOARDED".equals(safetyStatus) && stu.get("drop_stop_id") instanceof Number dsIdNum) {
+                BusStop drop = routeDao.findStopById(dsIdNum.intValue());
+                if (drop != null && drop.getLatitude() != null && drop.getLongitude() != null) {
+                    double distKm = haversineService.calculateDistance(busLat, busLon, drop.getLatitude().doubleValue(), drop.getLongitude().doubleValue());
+                    if (distKm <= 1.0) {
+                        safetyNotificationDao.notifyParentsOnTripLifecycle(
+                                trip, "APPROACHING_DROP",
+                                "Bus Approaching Drop-off Stop",
+                                "Bus " + trip.getBusNumber() + " is approaching " + stuName + "'s drop-off stop (" + drop.getStopName() + ").",
+                                "flag",
+                                "trip:" + trip.getId() + ":APPROACHING_DROP:" + studentId
+                        );
+                    }
+                }
+            }
+        }
+    }
+
+    @GetMapping("/api/trip/{tripId}/students")
+    @ResponseBody
+    public ResponseEntity<Map<String, Object>> getTripStudentRoster(@PathVariable("tripId") int tripId, HttpSession session) {
+        Driver driver = resolveAuthenticatedDriver(session);
+        if (driver == null) {
+            return ResponseEntity.status(401).body(Map.of("success", false, "error", "Unauthorized."));
+        }
+        Trip trip = tripDao.findById(tripId);
+        if (trip == null || !"active".equalsIgnoreCase(trip.getStatus())) {
+            return ResponseEntity.status(404).body(Map.of("success", false, "error", "Active trip not found."));
+        }
+        if (!driver.getId().equals(trip.getDriverId())) {
+            return ResponseEntity.status(403).body(Map.of("success", false, "error", "Forbidden: You are not assigned to this active trip."));
+        }
+        List<Map<String, Object>> roster = safetyNotificationDao.findRosterForTrip(trip.getId(), trip.getRouteId(), trip.getBusId());
+        return ResponseEntity.ok(Map.of("success", true, "trip_id", trip.getId(), "students", roster));
+    }
+
+    @PostMapping("/api/trip/{tripId}/safety-event")
+    @ResponseBody
+    public ResponseEntity<Map<String, Object>> confirmSafetyEvent(@PathVariable("tripId") int tripId,
+                                                                  @RequestBody Map<String, Object> payload,
+                                                                  HttpSession session) {
+        Driver driver = resolveAuthenticatedDriver(session);
+        if (driver == null) {
+            return ResponseEntity.status(401).body(Map.of("success", false, "error", "Unauthorized: Driver login required."));
+        }
+        Trip trip = tripDao.findById(tripId);
+        if (trip == null || !"active".equalsIgnoreCase(trip.getStatus())) {
+            return ResponseEntity.status(409).body(Map.of("success", false, "error", "Trip #" + tripId + " is not active."));
+        }
+        if (!driver.getId().equals(trip.getDriverId())) {
+            return ResponseEntity.status(403).body(Map.of("success", false, "error", "Forbidden: Only the authenticated driver assigned to this bus and trip can confirm boarding or drop-off."));
+        }
+
+        Integer studentId = payload.get("student_id") != null ? Integer.valueOf(payload.get("student_id").toString()) : null;
+        String eventType = payload.get("event_type") != null ? payload.get("event_type").toString() : null;
+        String notes = payload.get("notes") != null ? payload.get("notes").toString() : null;
+        Double lat = payload.get("latitude") != null ? Double.valueOf(payload.get("latitude").toString()) : null;
+        Double lon = payload.get("longitude") != null ? Double.valueOf(payload.get("longitude").toString()) : null;
+
+        if (studentId == null || eventType == null) {
+            return ResponseEntity.badRequest().body(Map.of("success", false, "error", "student_id and event_type are required."));
+        }
+
+        try {
+            Map<String, Object> res = safetyNotificationDao.confirmStudentSafetyEvent(
+                    trip, driver, studentId, eventType, lat, lon, notes);
+            return ResponseEntity.ok(res);
+        } catch (SecurityException se) {
+            return ResponseEntity.status(403).body(Map.of("success", false, "error", se.getMessage()));
+        } catch (IllegalStateException ise) {
+            return ResponseEntity.status(409).body(Map.of("success", false, "error", ise.getMessage()));
+        } catch (IllegalArgumentException iae) {
+            return ResponseEntity.badRequest().body(Map.of("success", false, "error", iae.getMessage()));
         }
     }
 }

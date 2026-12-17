@@ -46,6 +46,12 @@ public class AdminAccountDao {
             a.setApprovedDate(rs.getTimestamp("approved_date").toLocalDateTime());
         }
         a.setActiveStatus(rs.getBoolean("active_status"));
+        try {
+            int ver = rs.getInt("session_version");
+            a.setSessionVersion(rs.wasNull() ? 1 : ver);
+        } catch (Exception ignored) {
+            a.setSessionVersion(1);
+        }
         return a;
     };
 
@@ -77,8 +83,8 @@ public class AdminAccountDao {
         String clean = identifier.trim().toLowerCase(Locale.ROOT);
         try {
             return jdbcTemplate.queryForObject(
-                    BASE_SELECT + " WHERE LOWER(a.email) = ? LIMIT 1",
-                    rowMapper, clean);
+                    BASE_SELECT + " WHERE LOWER(TRIM(a.email)) = ? OR LOWER(TRIM(COALESCE(u.username, ''))) = ? LIMIT 1",
+                    rowMapper, clean, clean);
         } catch (EmptyResultDataAccessException e) {
             return null;
         }
@@ -101,6 +107,18 @@ public class AdminAccountDao {
         String norm = email.trim().toLowerCase(Locale.ROOT);
         Integer c1 = jdbcTemplate.queryForObject("SELECT COUNT(*) FROM admins WHERE LOWER(email) = ?", Integer.class, norm);
         Integer c2 = jdbcTemplate.queryForObject("SELECT COUNT(*) FROM users WHERE LOWER(email) = ?", Integer.class, norm);
+        return (c1 != null && c1 > 0) || (c2 != null && c2 > 0);
+    }
+
+    public boolean emailExistsForOtherAccount(String email, int excludeAdminId, Integer excludeUserId) {
+        if (email == null || email.isBlank()) return false;
+        String norm = email.trim().toLowerCase(Locale.ROOT);
+        Integer c1 = jdbcTemplate.queryForObject(
+                "SELECT COUNT(*) FROM admins WHERE LOWER(TRIM(email)) = ? AND admin_id <> ?",
+                Integer.class, norm, excludeAdminId);
+        Integer c2 = (excludeUserId == null)
+                ? jdbcTemplate.queryForObject("SELECT COUNT(*) FROM users WHERE LOWER(TRIM(email)) = ?", Integer.class, norm)
+                : jdbcTemplate.queryForObject("SELECT COUNT(*) FROM users WHERE LOWER(TRIM(email)) = ? AND id <> ?", Integer.class, norm, excludeUserId);
         return (c1 != null && c1 > 0) || (c2 != null && c2 > 0);
     }
 

@@ -9,6 +9,12 @@ public class Parent {
     private Integer userId;
     private String phone;
     private String address;
+    private String approvalStatus = "APPROVED";
+    private String schoolName = "PES Vidya Mandir & PU College";
+    private Boolean notifyTripStarted = true;
+    private Boolean notifyApproaching = true;
+    private Boolean notifyBoardingDropoff = true;
+    private Boolean notifyDelayGps = true;
     private LocalDateTime createdAt;
 
     // Joined user details
@@ -48,6 +54,19 @@ public class Parent {
 
     public Boolean getIsActive() { return isActive; }
     public void setIsActive(Boolean isActive) { this.isActive = isActive; }
+
+    public String getApprovalStatus() { return approvalStatus; }
+    public void setApprovalStatus(String approvalStatus) { this.approvalStatus = approvalStatus; }
+    public String getSchoolName() { return schoolName; }
+    public void setSchoolName(String schoolName) { this.schoolName = schoolName; }
+    public Boolean getNotifyTripStarted() { return notifyTripStarted; }
+    public void setNotifyTripStarted(Boolean notifyTripStarted) { this.notifyTripStarted = notifyTripStarted; }
+    public Boolean getNotifyApproaching() { return notifyApproaching; }
+    public void setNotifyApproaching(Boolean notifyApproaching) { this.notifyApproaching = notifyApproaching; }
+    public Boolean getNotifyBoardingDropoff() { return notifyBoardingDropoff; }
+    public void setNotifyBoardingDropoff(Boolean notifyBoardingDropoff) { this.notifyBoardingDropoff = notifyBoardingDropoff; }
+    public Boolean getNotifyDelayGps() { return notifyDelayGps; }
+    public void setNotifyDelayGps(Boolean notifyDelayGps) { this.notifyDelayGps = notifyDelayGps; }
 
     public List<ParentStudentMap> getChildren() { return children; }
     public void setChildren(List<ParentStudentMap> children) { this.children = children; }

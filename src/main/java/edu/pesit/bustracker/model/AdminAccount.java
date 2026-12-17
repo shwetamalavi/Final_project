@@ -18,6 +18,7 @@ public class AdminAccount {
     private String approvedByName;
     private LocalDateTime approvedDate;
     private Boolean activeStatus = false;
+    private Integer sessionVersion = 1;
 
     public Integer getAdminId() { return adminId; }
     public void setAdminId(Integer adminId) { this.adminId = adminId; }
@@ -63,4 +64,7 @@ public class AdminAccount {
 
     public Boolean getActiveStatus() { return activeStatus; }
     public void setActiveStatus(Boolean activeStatus) { this.activeStatus = activeStatus; }
+
+    public Integer getSessionVersion() { return sessionVersion; }
+    public void setSessionVersion(Integer sessionVersion) { this.sessionVersion = sessionVersion; }
 }

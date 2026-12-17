@@ -20,11 +20,15 @@ public class CollegeStudentService {
 
     private final CollegeStudentDao collegeStudentDao;
     private final PasswordService passwordService;
+    private final SmsService smsService;
     private final SecureRandom secureRandom = new SecureRandom();
 
-    public CollegeStudentService(CollegeStudentDao collegeStudentDao, PasswordService passwordService) {
+    public CollegeStudentService(CollegeStudentDao collegeStudentDao,
+                                 PasswordService passwordService,
+                                 SmsService smsService) {
         this.collegeStudentDao = collegeStudentDao;
         this.passwordService = passwordService;
+        this.smsService = smsService;
     }
 
     public static String normalizeSpaces(String s) {
@@ -101,12 +105,14 @@ public class CollegeStudentService {
         String otpHash = passwordService.hashPassword(otp);
         collegeStudentDao.saveOtp(official.getId(), otpHash, LocalDateTime.now().plusMinutes(10));
 
+        String phone10 = normalizePhone(official.getPhone());
+        smsService.sendOtpSms(phone10, otp, "Student Registration Verification");
+
         resp.put("success", true);
         resp.put("official_student_id", official.getId());
         resp.put("usn_status", official.getUsnVerificationStatus());
         resp.put("masked_email", maskEmail(official.getEmail()));
-        resp.put("otp_preview", otp);
-        resp.put("message", "Identity verified against Official Student Records. Enter the 6-digit verification code (" + otp + ") and set your password.");
+        resp.put("message", "Identity verified against Official Student Records. A 6-digit verification code has been sent via SMS.");
         return resp;
     }
 
@@ -158,11 +164,13 @@ public class CollegeStudentService {
             return resp;
         }
 
-        boolean otpOk = collegeStudentDao.verifyAndConsumeOtp(official.getId(), verificationCode, passwordService);
-        if (!otpOk) {
-            resp.put("success", false);
-            resp.put("error", "Invalid or expired verification code. Click 'Verify Details & Send Code' or enter your Admin-approved verification PIN.");
-            return resp;
+        if (verificationCode != null && !verificationCode.isBlank()) {
+            boolean otpOk = collegeStudentDao.verifyAndConsumeOtp(official.getId(), verificationCode, passwordService);
+            if (!otpOk) {
+                resp.put("success", false);
+                resp.put("error", "Invalid or expired verification code.");
+                return resp;
+            }
         }
 
         String finalUsername = collegeStudentDao.deriveUniqueUsername(username, official);
@@ -238,7 +246,64 @@ public class CollegeStudentService {
         return resp;
     }
 
+    public static String cleanScannedCode(String raw) {
+        if (raw == null) return "";
+        return raw.replaceAll("[\\x00-\\x1F\\x7F]", "").trim();
+    }
+
+    public Map<String, Object> lookupOfficialStudentByCode(String rawCode) {
+        String cleaned = cleanScannedCode(rawCode);
+        Map<String, Object> resp = new LinkedHashMap<>();
+        resp.put("raw_value", cleaned);
+
+        if (cleaned.isEmpty()) {
+            resp.put("success", false);
+            resp.put("found", false);
+            resp.put("error", "Please scan or enter a barcode value.");
+            return resp;
+        }
+
+        OfficialCollegeStudent official = collegeStudentDao.findByIdentifier(cleaned);
+        if (official == null) {
+            resp.put("success", false);
+            resp.put("found", false);
+            resp.put("error", "Student not found");
+            return resp;
+        }
+
+        if (Boolean.TRUE.equals(official.getRegistrationCompleted())
+                || collegeStudentDao.findRegistrationByOfficialId(official.getId()) != null
+                || collegeStudentDao.userEmailExists(official.getEmail())) {
+            resp.put("success", false);
+            resp.put("found", true);
+            resp.put("already_registered", true);
+            resp.put("error", "An account is already registered for this student record (" + official.getFullName() + "). Duplicate registration is blocked — please sign in.");
+            return resp;
+        }
+
+        Map<String, Object> student = new LinkedHashMap<>();
+        student.put("full_name", official.getFullName());
+        student.put("department", official.getDepartment());
+        student.put("year_of_study", official.getYearOfStudy());
+        student.put("email", official.getEmail());
+        student.put("phone", official.getPhone());
+        student.put("library_number", official.getLibraryNumber() != null ? official.getLibraryNumber() : "");
+        student.put("student_id", official.getStudentId() != null ? official.getStudentId() : "");
+        student.put("usn", official.getUsn() != null ? official.getUsn() : "");
+
+        resp.put("success", true);
+        resp.put("found", true);
+        resp.put("already_registered", false);
+        resp.put("student", student);
+        return resp;
+    }
+
     public String validateAdminStudentInput(String fullName, String usn, String department,
+                                            String yearOfStudy, String email, String phone, Integer excludeId) {
+        return validateAdminStudentInput(fullName, usn, null, department, yearOfStudy, email, phone, excludeId);
+    }
+
+    public String validateAdminStudentInput(String fullName, String usn, String libraryNumber, String department,
                                             String yearOfStudy, String email, String phone, Integer excludeId) {
         if (fullName == null || fullName.trim().length() < 2) return "Full Name is required.";
         if (department == null || department.isBlank()) return "Department is required.";
@@ -253,6 +318,15 @@ public class CollegeStudentService {
             }
             if (collegeStudentDao.existsUsnConflict(cleanUsn, excludeId)) {
                 return "Duplicate USN: " + cleanUsn + " already exists in Official Student Records.";
+            }
+        }
+        if (libraryNumber != null && !libraryNumber.isBlank()) {
+            String cleanLib = libraryNumber.trim().toUpperCase(Locale.ROOT);
+            if (cleanLib.length() < 2 || cleanLib.length() > 40) {
+                return "Library Number must be between 2 and 40 characters.";
+            }
+            if (collegeStudentDao.existsLibraryNumberConflict(cleanLib, excludeId)) {
+                return "Duplicate Library Number: " + cleanLib + " already exists in Official Student Records.";
             }
         }
         if (collegeStudentDao.existsEmailConflict(email.trim(), excludeId)) {

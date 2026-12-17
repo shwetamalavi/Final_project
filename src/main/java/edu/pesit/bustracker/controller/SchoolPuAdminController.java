@@ -6,6 +6,8 @@ import edu.pesit.bustracker.service.AdminAuthService;
 import edu.pesit.bustracker.service.HaversineService;
 import edu.pesit.bustracker.service.PasswordService;
 import jakarta.servlet.http.HttpSession;
+import org.springframework.http.HttpHeaders;
+import org.springframework.http.MediaType;
 import org.springframework.http.ResponseEntity;
 import org.springframework.stereotype.Controller;
 import org.springframework.ui.Model;
@@ -35,6 +37,8 @@ public class SchoolPuAdminController {
     private final ParentDao parentDao;
     private final RouteAssignmentDao routeAssignmentDao;
     private final LocationDao locationDao;
+    private final SafetyNotificationDao safetyNotificationDao;
+    private final SystemSettingsDao systemSettingsDao;
     private final HaversineService haversineService;
     private final PasswordService passwordService;
     private final AdminAuthService adminAuthService;
@@ -42,6 +46,8 @@ public class SchoolPuAdminController {
     public SchoolPuAdminController(BusDao busDao, DriverDao driverDao, RouteDao routeDao,
                                    TripDao tripDao, UserDao userDao, ParentDao parentDao,
                                    RouteAssignmentDao routeAssignmentDao, LocationDao locationDao,
+                                   SafetyNotificationDao safetyNotificationDao,
+                                   SystemSettingsDao systemSettingsDao,
                                    HaversineService haversineService,
                                    PasswordService passwordService, AdminAuthService adminAuthService) {
         this.busDao = busDao;
@@ -52,6 +58,8 @@ public class SchoolPuAdminController {
         this.parentDao = parentDao;
         this.routeAssignmentDao = routeAssignmentDao;
         this.locationDao = locationDao;
+        this.safetyNotificationDao = safetyNotificationDao;
+        this.systemSettingsDao = systemSettingsDao;
         this.haversineService = haversineService;
         this.passwordService = passwordService;
         this.adminAuthService = adminAuthService;
@@ -99,20 +107,13 @@ public class SchoolPuAdminController {
     }
 
     @GetMapping("/dashboard")
-    public String dashboard(@RequestParam(value = "tab", required = false, defaultValue = "live") String activeTab,
+    public String dashboard(@RequestParam(value = "tab", required = false, defaultValue = "dashboard") String activeTab,
                             @RequestParam(value = "cat", required = false, defaultValue = "all") String activeCategory,
                             HttpSession session, Model model, RedirectAttributes redirectAttributes) {
-        if (!isAdmin(session)) {
-            User adminUser = userDao.findByUsername("admin");
-            if (adminUser != null) {
-                session.setAttribute("user_id", adminUser.getId());
-                session.setAttribute("username", adminUser.getUsername());
-                session.setAttribute("full_name", adminUser.getFullName());
-                session.setAttribute("role", "admin");
-            } else {
-                redirectAttributes.addFlashAttribute("error", "Access denied: Administrator privileges required.");
-                return "redirect:/login";
-            }
+        AdminAccount currentAdmin = adminAuthService.requireActiveAdmin(session);
+        if (currentAdmin == null) {
+            redirectAttributes.addFlashAttribute("error", "Access denied: Authorized Administrator sign-in required.");
+            return "redirect:/school-pu/login?role=admin";
         }
 
         routeAssignmentDao.processExpiredTemporaryReplacements();
@@ -162,6 +163,11 @@ public class SchoolPuAdminController {
         stats.put("parents_linked", parentsLinkedCount);
         stats.put("children_unlinked", childrenUnlinked);
 
+        boolean isSuperAdmin = adminAuthService.isSuperAdmin(currentAdmin);
+        List<AdminAccount> adminAccounts = adminAuthService.listAllAdmins();
+        // Scrub password hashes defensively before rendering model
+        adminAccounts.forEach(a -> a.setPasswordHash(null));
+
         model.addAttribute("stats", stats);
         model.addAttribute("buses", buses);
         model.addAttribute("drivers", drivers);
@@ -174,9 +180,16 @@ public class SchoolPuAdminController {
         model.addAttribute("assignedStudentCounts", routeAssignmentDao.countAssignedStudentsByRoute());
         model.addAttribute("activeTemporaries", routeAssignmentDao.findActiveTemporaryByRoute());
         model.addAttribute("assignmentHistory", routeAssignmentDao.findSchoolPuAssignmentHistory(40));
+        model.addAttribute("safetyEvents", safetyNotificationDao.findAllSchoolPuSafetyEvents(100));
+        model.addAttribute("adminNotifications", safetyNotificationDao.findAllAdminNotifications(80));
+        model.addAttribute("activityTimeline", safetyNotificationDao.findRecentActivityTimeline(15));
+        model.addAttribute("systemSettings", systemSettingsDao.getSettingsMap());
+        model.addAttribute("currentAdmin", currentAdmin);
+        model.addAttribute("isSuperAdmin", isSuperAdmin);
+        model.addAttribute("adminAccounts", adminAccounts);
         model.addAttribute("activeTab", activeTab);
         model.addAttribute("activeCategory", activeCategory);
-        model.addAttribute("portal_title", "School & PU Admin");
+        model.addAttribute("portal_title", "TransitX Admin");
 
         return "school_pu_admin_dashboard";
     }
@@ -339,6 +352,7 @@ public class SchoolPuAdminController {
                              @RequestParam(value = "category", defaultValue = "school") String category,
                              @RequestParam(value = "grade_or_class", required = false) String gradeOrClass,
                              @RequestParam(value = "section", required = false) String section,
+                             @RequestParam(value = "school_name", required = false) String schoolName,
                              @RequestParam(value = "assigned_route_id", required = false) Integer routeId,
                              @RequestParam(value = "assigned_bus_id", required = false) Integer busId,
                              @RequestParam(value = "pickup_stop_id", required = false) Integer pickupStopId,
@@ -347,7 +361,7 @@ public class SchoolPuAdminController {
                              @RequestParam(value = "drop_time", required = false) String dropTime,
                              @RequestParam(value = "password", defaultValue = "student123") String password,
                              HttpSession session, RedirectAttributes redirectAttributes) {
-        if (!isAdmin(session)) return "redirect:/login";
+        if (!isAdmin(session)) return "redirect:/school-pu/login?role=admin";
         String cat = normalizeCategory(category, "school");
         try {
             String hash = passwordService.hashPassword(password);
@@ -355,18 +369,24 @@ public class SchoolPuAdminController {
                     rollNumber.trim(), department.trim(), phone, cat, gradeOrClass, section);
             User createdUser = userDao.findByUsername(username.trim());
             Student createdStu = createdUser != null ? userDao.findStudentByUserId(createdUser.getId()) : null;
-            if (createdStu != null && (routeId != null || busId != null || pickupStopId != null || dropStopId != null)) {
-                Integer resolvedBusId = busId;
-                if (routeId != null) {
-                    if (!isSchoolPuRoute(routeId)) throw new IllegalArgumentException("Invalid School/PU route.");
-                    Route rt = routeDao.findById(routeId);
-                    if (resolvedBusId == null && rt != null) resolvedBusId = rt.getAssignedBusId();
+            if (createdStu != null) {
+                if (schoolName != null && !schoolName.isBlank()) {
+                    userDao.updateSchoolPuStudent(createdStu.getId(), fullName.trim(), email.trim(), rollNumber.trim(),
+                            department.trim(), phone, cat, gradeOrClass, section, schoolName);
                 }
-                if (resolvedBusId != null && !isSchoolPuBus(resolvedBusId)) {
-                    throw new IllegalArgumentException("Invalid School/PU bus.");
+                if (routeId != null || busId != null || pickupStopId != null || dropStopId != null) {
+                    Integer resolvedBusId = busId;
+                    if (routeId != null) {
+                        if (!isSchoolPuRoute(routeId)) throw new IllegalArgumentException("Invalid School/PU route.");
+                        Route rt = routeDao.findById(routeId);
+                        if (resolvedBusId == null && rt != null) resolvedBusId = rt.getAssignedBusId();
+                    }
+                    if (resolvedBusId != null && !isSchoolPuBus(resolvedBusId)) {
+                        throw new IllegalArgumentException("Invalid School/PU bus.");
+                    }
+                    userDao.updateStudentTransitAssignment(createdStu.getId(), resolvedBusId, routeId, pickupStopId, dropStopId,
+                            pickupTime != null ? pickupTime.trim() : null, dropTime != null ? dropTime.trim() : null);
                 }
-                userDao.updateStudentTransitAssignment(createdStu.getId(), resolvedBusId, routeId, pickupStopId, dropStopId,
-                        pickupTime != null ? pickupTime.trim() : null, dropTime != null ? dropTime.trim() : null);
             }
             redirectAttributes.addFlashAttribute("success", "Student registered successfully under " + cat.toUpperCase() + ".");
         } catch (Exception e) {
@@ -385,6 +405,7 @@ public class SchoolPuAdminController {
                               @RequestParam(value = "category", defaultValue = "school") String category,
                               @RequestParam(value = "grade_or_class", required = false) String gradeOrClass,
                               @RequestParam(value = "section", required = false) String section,
+                              @RequestParam(value = "school_name", required = false) String schoolName,
                               @RequestParam(value = "assigned_route_id", required = false) Integer routeId,
                               @RequestParam(value = "assigned_bus_id", required = false) Integer busId,
                               @RequestParam(value = "pickup_stop_id", required = false) Integer pickupStopId,
@@ -392,7 +413,7 @@ public class SchoolPuAdminController {
                               @RequestParam(value = "pickup_time", required = false) String pickupTime,
                               @RequestParam(value = "drop_time", required = false) String dropTime,
                               HttpSession session, RedirectAttributes redirectAttributes) {
-        if (!isAdmin(session)) return "redirect:/login";
+        if (!isAdmin(session)) return "redirect:/school-pu/login?role=admin";
         if (!isSchoolPuStudent(id)) {
             redirectAttributes.addFlashAttribute("error", "Access denied: Student belongs outside School & PU scope.");
             return "redirect:/school-pu/admin/dashboard?tab=students";
@@ -409,7 +430,7 @@ public class SchoolPuAdminController {
                 throw new IllegalArgumentException("Invalid School/PU bus.");
             }
             userDao.updateSchoolPuStudent(id, fullName.trim(), email.trim(), rollNumber.trim(),
-                    department.trim(), phone, cat, gradeOrClass, section);
+                    department.trim(), phone, cat, gradeOrClass, section, schoolName);
             userDao.updateStudentTransitAssignment(id, resolvedBusId, routeId, pickupStopId, dropStopId,
                     pickupTime != null ? pickupTime.trim() : null, dropTime != null ? dropTime.trim() : null);
             redirectAttributes.addFlashAttribute("success", "Student details and transit assignment updated.");
@@ -442,12 +463,39 @@ public class SchoolPuAdminController {
                             @RequestParam("email") String email,
                             @RequestParam("phone") String phone,
                             @RequestParam(value = "address", required = false) String address,
+                            @RequestParam(value = "approval_status", defaultValue = "APPROVED") String approvalStatus,
+                            @RequestParam(value = "relationship", defaultValue = "Parent") String relationship,
+                            @RequestParam(value = "student_ids", required = false) List<Integer> studentIds,
                             @RequestParam(value = "password", defaultValue = "parent123") String password,
                             HttpSession session, RedirectAttributes redirectAttributes) {
-        if (!isAdmin(session)) return "redirect:/login";
+        if (!isAdmin(session)) return "redirect:/school-pu/login?role=admin";
         try {
+            if (studentIds != null) {
+                for (Integer sid : studentIds) {
+                    if (sid != null && !isSchoolPuStudent(sid)) {
+                        throw new IllegalArgumentException("Cannot link non-School/PU student #" + sid);
+                    }
+                }
+            }
             String hash = passwordService.hashPassword(password);
-            parentDao.createParent(username.trim(), email.trim(), hash, fullName.trim(), phone.trim(), address != null ? address.trim() : "");
+            Parent created = parentDao.createParent(username.trim(), email.trim(), hash, fullName.trim(),
+                    phone.trim(), address != null ? address.trim() : "");
+            if (created != null && created.getId() != null) {
+                parentDao.updateApprovalStatus(created.getId(), approvalStatus);
+                if (studentIds != null) {
+                    for (Integer sid : studentIds) {
+                        if (sid == null) continue;
+                        Student stu = userDao.findStudentById(sid);
+                        if (stu != null) {
+                            parentDao.linkChildToParent(
+                                    created.getId(), sid, relationship,
+                                    stu.getAssignedBusId(), stu.getAssignedRouteId(),
+                                    stu.getPickupStopId(), stu.getDropStopId(),
+                                    stu.getPickupTime(), stu.getDropTime());
+                        }
+                    }
+                }
+            }
             redirectAttributes.addFlashAttribute("success", "Parent account created successfully.");
         } catch (Exception e) {
             redirectAttributes.addFlashAttribute("error", "Failed to create parent: " + e.getMessage());
@@ -468,6 +516,20 @@ public class SchoolPuAdminController {
             redirectAttributes.addFlashAttribute("success", "Parent details updated successfully.");
         } catch (Exception e) {
             redirectAttributes.addFlashAttribute("error", "Failed to update parent: " + e.getMessage());
+        }
+        return "redirect:/school-pu/admin/dashboard?tab=parents";
+    }
+
+    @PostMapping("/parent/status/{id}")
+    public String updateParentApprovalStatus(@PathVariable("id") int id,
+                                             @RequestParam("approval_status") String approvalStatus,
+                                             HttpSession session, RedirectAttributes redirectAttributes) {
+        if (!isAdmin(session)) return "redirect:/login";
+        try {
+            parentDao.updateApprovalStatus(id, approvalStatus);
+            redirectAttributes.addFlashAttribute("success", "Parent authorization status updated to " + approvalStatus.toUpperCase() + ".");
+        } catch (Exception e) {
+            redirectAttributes.addFlashAttribute("error", "Failed to update parent status: " + e.getMessage());
         }
         return "redirect:/school-pu/admin/dashboard?tab=parents";
     }
@@ -930,6 +992,8 @@ public class SchoolPuAdminController {
         int gpsLostCount = 0;
 
         long nowMs = System.currentTimeMillis();
+        int gpsStaleThresholdSec = Math.max(20, systemSettingsDao.getIntSetting("gps_stale_seconds", 60));
+        int delayThresholdMins = Math.max(1, systemSettingsDao.getIntSetting("delay_threshold_minutes", 5));
 
         for (Bus b : filteredBuses) {
             Trip activeTrip = activeTripByBusId.get(b.getId());
@@ -974,10 +1038,10 @@ public class SchoolPuAdminController {
                     ageSeconds = Math.max(0L, (nowMs - startMs) / 1000L);
                 }
 
-                gpsLost = (lat == null || lon == null || ageSeconds == null || ageSeconds >= 60L);
+                gpsLost = (lat == null || lon == null || ageSeconds == null || ageSeconds >= gpsStaleThresholdSec);
                 if (gpsLost) {
                     gpsLostCount++;
-                    String noGpsDuration = (ageSeconds != null && ageSeconds >= 60L)
+                    String noGpsDuration = (ageSeconds != null && ageSeconds >= gpsStaleThresholdSec)
                             ? (ageSeconds >= 120L ? (ageSeconds / 60L) + " min" : ageSeconds + " sec")
                             : "since trip start";
                     alerts.add(Map.of(
@@ -986,6 +1050,13 @@ public class SchoolPuAdminController {
                             "busNumber", b.getBusNumber(),
                             "message", b.getBusNumber() + ": no GPS for " + noGpsDuration
                     ));
+                    safetyNotificationDao.notifyParentsOnTripLifecycle(
+                            activeTrip, "GPS_UNAVAILABLE",
+                            "GPS Connection Unavailable",
+                            "Live GPS signal from school bus " + b.getBusNumber() + " has been unavailable for " + noGpsDuration + ".",
+                            "wifi-slash",
+                            "trip:" + activeTrip.getId() + ":GPS_LOST"
+                    );
                 }
 
                 // Resolve Next Stop + real ETA + honest delay check (ONLY when stop schedule exists!)
@@ -1022,7 +1093,7 @@ public class SchoolPuAdminController {
                                 ? LocalDateTime.now().plusMinutes(etaMins)
                                 : LocalDateTime.now();
                         long diffMins = Duration.between(sched, projected).toMinutes();
-                        if (diffMins > 5L) {
+                        if (diffMins > delayThresholdMins) {
                             delayed = true;
                             delayMinutes = diffMins;
                             delayedCount++;
@@ -1032,6 +1103,13 @@ public class SchoolPuAdminController {
                                     "busNumber", b.getBusNumber(),
                                     "message", b.getBusNumber() + ": running " + diffMins + " min late"
                             ));
+                            safetyNotificationDao.notifyParentsOnTripLifecycle(
+                                    activeTrip, "BUS_DELAYED",
+                                    "School Bus Delayed",
+                                    "School bus " + b.getBusNumber() + " is running approximately " + diffMins + " min behind schedule for " + nextStop.getStopName() + ".",
+                                    "clock",
+                                    "trip:" + activeTrip.getId() + ":DELAYED:" + nextStop.getId()
+                            );
                         }
                     }
                 }
@@ -1170,5 +1248,159 @@ public class SchoolPuAdminController {
         resp.put("todaysTrips", todayRows);
         resp.put("serverTimeMs", nowMs);
         return ResponseEntity.ok(resp);
+    }
+
+    // --- NOTIFICATIONS (ADMIN BROADCAST & MONITOR) ---
+    @PostMapping("/notifications/send")
+    public String sendParentNotification(@RequestParam("scope") String scope,
+                                         @RequestParam(value = "parent_id", required = false) Integer parentId,
+                                         @RequestParam(value = "route_id", required = false) Integer routeId,
+                                         @RequestParam(value = "category", required = false) String category,
+                                         @RequestParam("title") String title,
+                                         @RequestParam("message") String message,
+                                         HttpSession session, RedirectAttributes redirectAttributes) {
+        if (!isAdmin(session)) return "redirect:/school-pu/login?role=admin";
+        if ("ROUTE".equalsIgnoreCase(scope) && routeId != null && !isSchoolPuRoute(routeId)) {
+            redirectAttributes.addFlashAttribute("error", "Access denied: Invalid route scope.");
+            return "redirect:/school-pu/admin/dashboard?tab=notifications";
+        }
+        try {
+            int sent = safetyNotificationDao.sendAdminParentNotification(scope, parentId, routeId, category, title, message);
+            redirectAttributes.addFlashAttribute("success", "Sent notification to " + sent + " authorized parent(s).");
+        } catch (Exception e) {
+            redirectAttributes.addFlashAttribute("error", "Failed to send notification: " + e.getMessage());
+        }
+        return "redirect:/school-pu/admin/dashboard?tab=notifications";
+    }
+
+    // --- REPORTS CSV EXPORT ---
+    private static String csvCell(Object val) {
+        if (val == null) return "";
+        String s = val.toString().replace("\"", "\"\"");
+        return "\"" + s + "\"";
+    }
+
+    @GetMapping("/reports/export")
+    public ResponseEntity<String> exportReportCsv(
+            @RequestParam(value = "type", defaultValue = "trips") String type,
+            @RequestParam(value = "cat", defaultValue = "all") String cat,
+            HttpSession session) {
+        if (!isAdmin(session)) {
+            return ResponseEntity.status(401).body("Unauthorized");
+        }
+        String cleanCat = cat == null ? "all" : cat.trim().toLowerCase();
+        StringBuilder csv = new StringBuilder();
+        String filename = "transitx_report.csv";
+
+        if ("safety".equalsIgnoreCase(type)) {
+            filename = "transitx_safety_events.csv";
+            csv.append("Timestamp,Student,RollNumber,Category,BusNumber,Route,TripId,EventType,Stop,ConfirmedByDriver\n");
+            for (Map<String, Object> ev : safetyNotificationDao.findAllSchoolPuSafetyEvents(500)) {
+                String evCat = String.valueOf(ev.getOrDefault("category", "school"));
+                if (!"all".equals(cleanCat) && !evCat.equalsIgnoreCase(cleanCat)) continue;
+                csv.append(csvCell(ev.get("created_at"))).append(',')
+                   .append(csvCell(ev.get("student_name"))).append(',')
+                   .append(csvCell(ev.get("roll_number"))).append(',')
+                   .append(csvCell(evCat)).append(',')
+                   .append(csvCell(ev.get("bus_number"))).append(',')
+                   .append(csvCell(ev.get("route_name"))).append(',')
+                   .append(csvCell(ev.get("trip_id"))).append(',')
+                   .append(csvCell(ev.get("event_type"))).append(',')
+                   .append(csvCell(ev.get("stop_name"))).append(',')
+                   .append(csvCell(ev.get("confirmed_by_driver_name"))).append('\n');
+            }
+        } else if ("transport".equalsIgnoreCase(type)) {
+            filename = "transitx_student_transport.csv";
+            csv.append("Student,RollNumber,Category,Class,Section,BusNumber,Route,PickupStop,PickupTime,DropStop,DropTime\n");
+            for (Student s : userDao.findStudentsForSchoolAndPu()) {
+                if (!"all".equals(cleanCat) && !cleanCat.equalsIgnoreCase(s.getCategory())) continue;
+                csv.append(csvCell(s.getFullName())).append(',')
+                   .append(csvCell(s.getRollNumber())).append(',')
+                   .append(csvCell(s.getCategory())).append(',')
+                   .append(csvCell(s.getGradeOrClass())).append(',')
+                   .append(csvCell(s.getSection())).append(',')
+                   .append(csvCell(s.getAssignedBusNumber())).append(',')
+                   .append(csvCell(s.getAssignedRouteName())).append(',')
+                   .append(csvCell(s.getPickupStopName())).append(',')
+                   .append(csvCell(s.getPickupTime())).append(',')
+                   .append(csvCell(s.getDropStopName())).append(',')
+                   .append(csvCell(s.getDropTime())).append('\n');
+            }
+        } else {
+            filename = "transitx_trips_report.csv";
+            csv.append("TripID,BusNumber,Route,Driver,Started,Ended,Status\n");
+            for (Trip t : tripDao.findTripHistoryForSchoolAndPu(500)) {
+                csv.append(csvCell(t.getId())).append(',')
+                   .append(csvCell(t.getBusNumber())).append(',')
+                   .append(csvCell(t.getRouteName())).append(',')
+                   .append(csvCell(t.getDriverName())).append(',')
+                   .append(csvCell(t.getStartTime())).append(',')
+                   .append(csvCell(t.getEndTime())).append(',')
+                   .append(csvCell(t.getStatus())).append('\n');
+            }
+        }
+
+        return ResponseEntity.ok()
+                .header(HttpHeaders.CONTENT_DISPOSITION, "attachment; filename=\"" + filename + "\"")
+                .contentType(MediaType.parseMediaType("text/csv; charset=UTF-8"))
+                .body(csv.toString());
+    }
+
+    // --- SYSTEM SETTINGS & ADMIN MANAGEMENT ---
+    @PostMapping("/settings/save")
+    public String saveSystemSettings(@RequestParam("school_name") String schoolName,
+                                     @RequestParam("school_office_phone") String officePhone,
+                                     @RequestParam("transport_admin_phone") String adminPhone,
+                                     @RequestParam(value = "gps_stale_seconds", defaultValue = "60") int staleSeconds,
+                                     @RequestParam(value = "delay_threshold_minutes", defaultValue = "5") int delayMinutes,
+                                     HttpSession session, RedirectAttributes redirectAttributes) {
+        if (!isAdmin(session)) return "redirect:/school-pu/login?role=admin";
+        try {
+            systemSettingsDao.saveSetting("school_name", schoolName);
+            systemSettingsDao.saveSetting("school_office_phone", officePhone);
+            systemSettingsDao.saveSetting("transport_admin_phone", adminPhone);
+            systemSettingsDao.saveSetting("gps_stale_seconds", String.valueOf(Math.max(20, Math.min(300, staleSeconds))));
+            systemSettingsDao.saveSetting("delay_threshold_minutes", String.valueOf(Math.max(1, Math.min(60, delayMinutes))));
+            redirectAttributes.addFlashAttribute("success", "System transport settings saved.");
+        } catch (Exception e) {
+            redirectAttributes.addFlashAttribute("error", "Failed to save settings: " + e.getMessage());
+        }
+        return "redirect:/school-pu/admin/dashboard?tab=settings";
+    }
+
+    @PostMapping("/admins/approve/{adminId}")
+    public String approveAdmin(@PathVariable("adminId") int adminId, HttpSession session, RedirectAttributes redirectAttributes) {
+        if (adminAuthService.requireSuperAdmin(session) == null) {
+            redirectAttributes.addFlashAttribute("error", "Super Admin privileges required.");
+            return "redirect:/school-pu/admin/dashboard?tab=settings";
+        }
+        Map<String, Object> res = adminAuthService.approveAdmin(session, adminId);
+        redirectAttributes.addFlashAttribute(Boolean.TRUE.equals(res.get("success")) ? "success" : "error",
+                String.valueOf(Boolean.TRUE.equals(res.get("success")) ? res.get("message") : res.get("error")));
+        return "redirect:/school-pu/admin/dashboard?tab=settings";
+    }
+
+    @PostMapping("/admins/deactivate/{adminId}")
+    public String deactivateAdmin(@PathVariable("adminId") int adminId, HttpSession session, RedirectAttributes redirectAttributes) {
+        if (adminAuthService.requireSuperAdmin(session) == null) {
+            redirectAttributes.addFlashAttribute("error", "Super Admin privileges required.");
+            return "redirect:/school-pu/admin/dashboard?tab=settings";
+        }
+        Map<String, Object> res = adminAuthService.deactivateAdmin(session, adminId);
+        redirectAttributes.addFlashAttribute(Boolean.TRUE.equals(res.get("success")) ? "success" : "error",
+                String.valueOf(Boolean.TRUE.equals(res.get("success")) ? res.get("message") : res.get("error")));
+        return "redirect:/school-pu/admin/dashboard?tab=settings";
+    }
+
+    @PostMapping("/admins/reactivate/{adminId}")
+    public String reactivateAdmin(@PathVariable("adminId") int adminId, HttpSession session, RedirectAttributes redirectAttributes) {
+        if (adminAuthService.requireSuperAdmin(session) == null) {
+            redirectAttributes.addFlashAttribute("error", "Super Admin privileges required.");
+            return "redirect:/school-pu/admin/dashboard?tab=settings";
+        }
+        Map<String, Object> res = adminAuthService.reactivateAdmin(session, adminId);
+        redirectAttributes.addFlashAttribute(Boolean.TRUE.equals(res.get("success")) ? "success" : "error",
+                String.valueOf(Boolean.TRUE.equals(res.get("success")) ? res.get("message") : res.get("error")));
+        return "redirect:/school-pu/admin/dashboard?tab=settings";
     }
 }

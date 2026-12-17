@@ -28,6 +28,10 @@ public class Student {
     private String dropStopName;
     private String pickupTime;
     private String dropTime;
+    private String schoolName;
+
+    public String getSchoolName() { return schoolName; }
+    public void setSchoolName(String schoolName) { this.schoolName = schoolName; }
 
     public Integer getAssignedBusId() { return assignedBusId; }
     public void setAssignedBusId(Integer assignedBusId) { this.assignedBusId = assignedBusId; }

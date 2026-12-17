@@ -94,10 +94,11 @@ public class DataSeeder implements CommandLineRunner {
         String driverHash = passwordService.hashPassword("driver123");
         String studentHash = passwordService.hashPassword("student123");
 
-        // 1. Admin
+        // 1. Admin (read real email from env/config or interactive console on first-time setup)
+        String initialAdminEmail = resolveInitialAdminEmail("INITIAL_ADMIN_EMAIL", "Admin", "admin@transitx.local");
         jdbcTemplate.update(
             "INSERT INTO users (username, email, password_hash, full_name, role) VALUES (?, ?, ?, ?, 'admin')",
-            "admin", "admin@pesitm.edu", adminHash, "System Administrator"
+            "admin", initialAdminEmail, adminHash, "System Administrator"
         );
 
         // 2. Drivers
@@ -583,6 +584,7 @@ public class DataSeeder implements CommandLineRunner {
                         id INT AUTO_INCREMENT PRIMARY KEY,
                         student_id VARCHAR(30) NOT NULL UNIQUE,
                         usn VARCHAR(30) NULL UNIQUE,
+                        library_number VARCHAR(40) NULL,
                         pending_usn VARCHAR(30) NULL,
                         full_name VARCHAR(120) NOT NULL,
                         department VARCHAR(100) NOT NULL,
@@ -673,6 +675,11 @@ public class DataSeeder implements CommandLineRunner {
                 } catch (Exception ignored) {
                     // Column already exists
                 }
+                try {
+                    jdbcTemplate.execute("ALTER TABLE official_college_students ADD COLUMN library_number VARCHAR(40) NULL AFTER usn");
+                } catch (Exception ignored) {
+                    // Column already exists
+                }
 
                 // Idempotently link pre-seeded college demo students (student1 / student2) if not yet in official_college_students
                 Integer officialCount = jdbcTemplate.queryForObject("SELECT COUNT(*) FROM official_college_students", Integer.class);
@@ -754,22 +761,23 @@ public class DataSeeder implements CommandLineRunner {
                 Integer superAdminCount = jdbcTemplate.queryForObject(
                         "SELECT COUNT(*) FROM admins WHERE role = 'SUPER_ADMIN'", Integer.class);
                 if (superAdminCount == null || superAdminCount == 0) {
+                    String superEmail = resolveInitialAdminEmail("INITIAL_SUPER_ADMIN_EMAIL", "Super Admin", "superadmin@transitx.local");
                     String superHash = passwordService.hashPassword("SuperAdmin@123");
                     Integer superUserId = null;
                     try {
                         superUserId = jdbcTemplate.queryForObject(
-                                "SELECT id FROM users WHERE LOWER(email) = 'superadmin@pesitm.edu' OR LOWER(username) = 'superadmin' LIMIT 1",
-                                Integer.class);
+                                "SELECT id FROM users WHERE LOWER(email) = ? OR LOWER(username) = 'superadmin' LIMIT 1",
+                                Integer.class, superEmail.toLowerCase(java.util.Locale.ROOT));
                     } catch (Exception ignored) {}
 
                     if (superUserId == null) {
                         jdbcTemplate.update(
                             "INSERT INTO users (username, email, password_hash, full_name, role, is_active) VALUES (?, ?, ?, ?, 'super_admin', TRUE)",
-                            "superadmin", "superadmin@pesitm.edu", superHash, "PESITM Super Admin"
+                            "superadmin", superEmail, superHash, "TransitX Super Admin"
                         );
                         superUserId = jdbcTemplate.queryForObject(
-                                "SELECT id FROM users WHERE LOWER(email) = 'superadmin@pesitm.edu' LIMIT 1",
-                                Integer.class);
+                                "SELECT id FROM users WHERE LOWER(email) = ? LIMIT 1",
+                                Integer.class, superEmail.toLowerCase(java.util.Locale.ROOT));
                     } else {
                         jdbcTemplate.update(
                             "UPDATE users SET role = 'super_admin', is_active = TRUE WHERE id = ?",
@@ -780,8 +788,8 @@ public class DataSeeder implements CommandLineRunner {
                     jdbcTemplate.update("""
                         INSERT IGNORE INTO admins
                             (user_id, name, email, phone, department, password_hash, role, approval_status, approved_date, active_status)
-                        VALUES (?, 'PESITM Super Admin', 'superadmin@pesitm.edu', '9900000001', 'Central Administration', ?, 'SUPER_ADMIN', 'APPROVED', NOW(), TRUE)
-                    """, superUserId, superHash);
+                        VALUES (?, 'TransitX Super Admin', ?, '9900000001', 'Central Administration', ?, 'SUPER_ADMIN', 'APPROVED', NOW(), TRUE)
+                    """, superUserId, superEmail, superHash);
                 }
 
                 // Backfill existing pre-seeded 'admin' users into admins table as APPROVED ADMIN so existing admin login keeps working
@@ -817,6 +825,8 @@ public class DataSeeder implements CommandLineRunner {
 
             // 16. Dynamic Bus Tracking & Automatic Rerouting minimal schema updates
             try {
+                ensureColumnExists("admins", "email", "VARCHAR(120) NULL");
+                ensureColumnExists("admins", "session_version", "INT NOT NULL DEFAULT 1");
                 ensureColumnExists("routes", "original_route_geometry", "MEDIUMTEXT NULL");
                 ensureColumnExists("routes", "start_latitude", "DECIMAL(10,7) NULL");
                 ensureColumnExists("routes", "start_longitude", "DECIMAL(10,7) NULL");
@@ -1003,9 +1013,177 @@ public class DataSeeder implements CommandLineRunner {
                     CONSTRAINT fk_rah_route FOREIGN KEY (route_id) REFERENCES routes(id) ON DELETE CASCADE
                 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4
             """);
+
+            // Parent authorization, preferences & student profile extensions
+            ensureColumnExists("parents", "approval_status", "VARCHAR(20) NOT NULL DEFAULT 'APPROVED'");
+            ensureColumnExists("parents", "notify_trip_started", "BOOLEAN NOT NULL DEFAULT TRUE");
+            ensureColumnExists("parents", "notify_approaching", "BOOLEAN NOT NULL DEFAULT TRUE");
+            ensureColumnExists("parents", "notify_boarding_dropoff", "BOOLEAN NOT NULL DEFAULT TRUE");
+            ensureColumnExists("parents", "notify_delay_gps", "BOOLEAN NOT NULL DEFAULT TRUE");
+            ensureColumnExists("parents", "school_name", "VARCHAR(150) DEFAULT 'PES Vidya Mandir & PU College'");
+
+            ensureColumnExists("students", "school_name", "VARCHAR(150) DEFAULT NULL");
+            ensureColumnExists("students", "photo_url", "VARCHAR(255) DEFAULT NULL");
+
+            // Child Boarding & Drop-off Safety Events
+            jdbcTemplate.execute("""
+                CREATE TABLE IF NOT EXISTS trip_student_events (
+                    id INT AUTO_INCREMENT PRIMARY KEY,
+                    trip_id INT NOT NULL,
+                    bus_id INT NOT NULL,
+                    route_id INT NOT NULL,
+                    student_id INT NOT NULL,
+                    driver_id INT NOT NULL,
+                    driver_user_id INT NOT NULL,
+                    event_type ENUM('BOARDED', 'DROPPED_OFF') NOT NULL,
+                    stop_id INT NULL,
+                    stop_name VARCHAR(150) NULL,
+                    confirmed_by_driver_name VARCHAR(120) NOT NULL,
+                    notes VARCHAR(255) NULL,
+                    latitude DECIMAL(10, 8) NULL,
+                    longitude DECIMAL(11, 8) NULL,
+                    created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
+                    UNIQUE KEY uk_trip_student_event (trip_id, student_id, event_type),
+                    INDEX idx_tse_student_time (student_id, created_at DESC),
+                    CONSTRAINT fk_tse_trip FOREIGN KEY (trip_id) REFERENCES trips(id) ON DELETE CASCADE,
+                    CONSTRAINT fk_tse_student FOREIGN KEY (student_id) REFERENCES students(id) ON DELETE CASCADE,
+                    CONSTRAINT fk_tse_driver FOREIGN KEY (driver_id) REFERENCES drivers(id) ON DELETE CASCADE
+                ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4
+            """);
+
+            // Parent Notification History & Read Tracking
+            jdbcTemplate.execute("""
+                CREATE TABLE IF NOT EXISTS parent_notifications (
+                    id INT AUTO_INCREMENT PRIMARY KEY,
+                    parent_id INT NOT NULL,
+                    student_id INT NULL,
+                    trip_id INT NULL,
+                    bus_id INT NULL,
+                    notif_type VARCHAR(40) NOT NULL,
+                    title VARCHAR(150) NOT NULL,
+                    message VARCHAR(500) NOT NULL,
+                    icon_key VARCHAR(40) NOT NULL DEFAULT 'bell',
+                    is_read BOOLEAN NOT NULL DEFAULT FALSE,
+                    dedup_key VARCHAR(120) NULL,
+                    created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
+                    read_at TIMESTAMP NULL,
+                    UNIQUE KEY uk_parent_dedup (parent_id, dedup_key),
+                    INDEX idx_pn_parent_time (parent_id, created_at DESC),
+                    CONSTRAINT fk_pn_parent FOREIGN KEY (parent_id) REFERENCES parents(id) ON DELETE CASCADE
+                ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4
+            """);
+
+            // System Settings table (School & Transport contacts, thresholds)
+            jdbcTemplate.execute("""
+                CREATE TABLE IF NOT EXISTS system_settings (
+                    setting_key VARCHAR(80) PRIMARY KEY,
+                    setting_value VARCHAR(500) NOT NULL,
+                    updated_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP
+                ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4
+            """);
+            jdbcTemplate.update("INSERT IGNORE INTO system_settings (setting_key, setting_value) VALUES ('school_name', 'PES Vidya Mandir & PU College')");
+            jdbcTemplate.update("INSERT IGNORE INTO system_settings (setting_key, setting_value) VALUES ('school_office_phone', '+91-8182-220100')");
+            jdbcTemplate.update("INSERT IGNORE INTO system_settings (setting_key, setting_value) VALUES ('transport_admin_phone', '+91-94480-11220')");
+            jdbcTemplate.update("INSERT IGNORE INTO system_settings (setting_key, setting_value) VALUES ('gps_stale_seconds', '60')");
+            jdbcTemplate.update("INSERT IGNORE INTO system_settings (setting_key, setting_value) VALUES ('delay_threshold_minutes', '5')");
+
+            // Student Mobile OTP Password Reset tables (non-destructive)
+            jdbcTemplate.execute("""
+                CREATE TABLE IF NOT EXISTS student_password_reset_otps (
+                    id INT AUTO_INCREMENT PRIMARY KEY,
+                    user_id INT NOT NULL,
+                    phone10 VARCHAR(15) NOT NULL,
+                    otp_hash VARCHAR(255) NOT NULL,
+                    wrong_attempts INT NOT NULL DEFAULT 0,
+                    used BOOLEAN NOT NULL DEFAULT FALSE,
+                    cancelled BOOLEAN NOT NULL DEFAULT FALSE,
+                    verified BOOLEAN NOT NULL DEFAULT FALSE,
+                    reset_token_hash VARCHAR(128) NULL,
+                    reset_token_expires_at TIMESTAMP NULL,
+                    expires_at TIMESTAMP NOT NULL,
+                    created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
+                    INDEX idx_spr_phone_time (phone10, created_at DESC),
+                    INDEX idx_spr_token (reset_token_hash),
+                    CONSTRAINT fk_spr_user FOREIGN KEY (user_id) REFERENCES users(id) ON DELETE CASCADE
+                ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4
+            """);
+
+            jdbcTemplate.execute("""
+                CREATE TABLE IF NOT EXISTS otp_rate_limits (
+                    id BIGINT AUTO_INCREMENT PRIMARY KEY,
+                    phone10 VARCHAR(15) NOT NULL,
+                    ip_address VARCHAR(64) NOT NULL,
+                    requested_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
+                    INDEX idx_orl_phone_time (phone10, requested_at DESC),
+                    INDEX idx_orl_ip_time (ip_address, requested_at DESC)
+                ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4
+            """);
+
+            jdbcTemplate.execute("""
+                CREATE TABLE IF NOT EXISTS admin_password_reset_tokens (
+                    id INT AUTO_INCREMENT PRIMARY KEY,
+                    admin_id INT NOT NULL,
+                    token_hash CHAR(64) NOT NULL,
+                    used BOOLEAN NOT NULL DEFAULT FALSE,
+                    invalidated BOOLEAN NOT NULL DEFAULT FALSE,
+                    expires_at TIMESTAMP NOT NULL,
+                    used_at TIMESTAMP NULL,
+                    created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
+                    INDEX idx_aprt_hash (token_hash),
+                    INDEX idx_aprt_admin (admin_id, used, invalidated),
+                    CONSTRAINT fk_aprt_admin FOREIGN KEY (admin_id)
+                        REFERENCES admins(admin_id) ON DELETE CASCADE
+                ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4
+            """);
+
+            jdbcTemplate.execute("""
+                CREATE TABLE IF NOT EXISTS admin_password_reset_rate_limits (
+                    id BIGINT AUTO_INCREMENT PRIMARY KEY,
+                    identifier_key VARCHAR(160) NOT NULL,
+                    ip_address VARCHAR(64) NOT NULL,
+                    requested_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
+                    INDEX idx_aprr_id_time (identifier_key, requested_at DESC),
+                    INDEX idx_aprr_ip_time (ip_address, requested_at DESC)
+                ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4
+            """);
+
+            jdbcTemplate.execute("""
+                CREATE TABLE IF NOT EXISTS admin_email_change_tokens (
+                    id INT AUTO_INCREMENT PRIMARY KEY,
+                    admin_id INT NOT NULL,
+                    new_email VARCHAR(120) NOT NULL,
+                    token_hash CHAR(64) NOT NULL,
+                    used BOOLEAN NOT NULL DEFAULT FALSE,
+                    invalidated BOOLEAN NOT NULL DEFAULT FALSE,
+                    expires_at TIMESTAMP NOT NULL,
+                    used_at TIMESTAMP NULL,
+                    created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
+                    INDEX idx_aect_hash (token_hash),
+                    INDEX idx_aect_admin (admin_id, used, invalidated),
+                    CONSTRAINT fk_aect_admin FOREIGN KEY (admin_id)
+                        REFERENCES admins(admin_id) ON DELETE CASCADE
+                ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4
+            """);
         } catch (Exception e) {
             System.out.println("[Migration] School & PU safe schema upgrade note: " + e.getMessage());
         }
+    }
+
+    private String resolveInitialAdminEmail(String envKey, String roleLabel, String nonInteractiveFallback) {
+        String envVal = System.getenv(envKey);
+        if (envVal != null && !envVal.isBlank() && envVal.contains("@")) {
+            return envVal.trim().toLowerCase(java.util.Locale.ROOT);
+        }
+        java.io.Console console = System.console();
+        if (console != null) {
+            String entered = console.readLine("[Setup] Enter real email for initial %s (required for password resets): ", roleLabel);
+            if (entered != null && !entered.isBlank() && entered.contains("@")) {
+                return entered.trim().toLowerCase(java.util.Locale.ROOT);
+            }
+        }
+        System.out.println("[Setup WARN] " + envKey + " is not set; using placeholder '" + nonInteractiveFallback
+                + "' for initial " + roleLabel + ". Update it from Admin Dashboard -> My Profile.");
+        return nonInteractiveFallback;
     }
 
     private void ensureColumnExists(String tableName, String columnName, String columnDefinition) {

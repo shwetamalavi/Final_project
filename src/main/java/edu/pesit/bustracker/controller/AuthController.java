@@ -9,13 +9,17 @@ import edu.pesit.bustracker.model.Parent;
 import edu.pesit.bustracker.model.User;
 import edu.pesit.bustracker.service.AdminAuthService;
 import edu.pesit.bustracker.service.CollegeStudentService;
+import edu.pesit.bustracker.service.PasswordResetService;
 import edu.pesit.bustracker.service.PasswordService;
+import jakarta.servlet.http.HttpServletRequest;
 import jakarta.servlet.http.HttpSession;
 import org.springframework.http.ResponseEntity;
 import org.springframework.stereotype.Controller;
+import org.springframework.ui.Model;
 import org.springframework.web.bind.annotation.*;
 import org.springframework.web.servlet.mvc.support.RedirectAttributes;
 
+import java.util.LinkedHashMap;
 import java.util.Map;
 
 @Controller
@@ -30,16 +34,18 @@ public class AuthController {
     private final PasswordService passwordService;
     private final CollegeStudentService collegeStudentService;
     private final AdminAuthService adminAuthService;
+    private final PasswordResetService passwordResetService;
 
     public AuthController(UserDao userDao, DriverDao driverDao, ParentDao parentDao,
                           PasswordService passwordService, CollegeStudentService collegeStudentService,
-                          AdminAuthService adminAuthService) {
+                          AdminAuthService adminAuthService, PasswordResetService passwordResetService) {
         this.userDao = userDao;
         this.driverDao = driverDao;
         this.parentDao = parentDao;
         this.passwordService = passwordService;
         this.collegeStudentService = collegeStudentService;
         this.adminAuthService = adminAuthService;
+        this.passwordResetService = passwordResetService;
     }
 
     @GetMapping("/")
@@ -48,7 +54,8 @@ public class AuthController {
     }
 
     @GetMapping("/login")
-    public String showLogin(HttpSession session) {
+    public String showLogin(HttpSession session, Model model) {
+        model.addAttribute("admin_csrf_token", AdminPasswordResetController.ensureAdminCsrfToken(session));
         return "login";
     }
 
@@ -110,6 +117,7 @@ public class AuthController {
             session.setAttribute("email", admin.getEmail());
             session.setAttribute("role", sessionRole);
             session.setAttribute("admin_role", admin.getRole());
+            session.setAttribute("admin_session_version", admin.getSessionVersion() != null ? admin.getSessionVersion() : 1);
 
             redirectAttributes.addFlashAttribute("success",
                     "SUPER_ADMIN".equalsIgnoreCase(admin.getRole())
@@ -124,15 +132,17 @@ public class AuthController {
             return "redirect:" + loginBase + "?role=admin";
         }
 
-        User user = userDao.findByUsername(username);
-        if (user == null) {
-            user = userDao.findByEmail(username);
-        }
-        if (user == null) {
-            user = userDao.findByPhone(username);
+        java.util.List<User> candidates = userDao.findLoginCandidates(username);
+        User user = null;
+        for (User candidate : candidates) {
+            if (Boolean.TRUE.equals(candidate.getIsActive())
+                    && passwordService.matches(password, candidate.getPasswordHash())) {
+                user = candidate;
+                break;
+            }
         }
 
-        if (user == null || !user.getIsActive() || !passwordService.matches(password, user.getPasswordHash())) {
+        if (user == null) {
             redirectAttributes.addFlashAttribute("error", "Invalid username or password. Please try again.");
             return "redirect:" + loginBase;
         }
@@ -166,16 +176,23 @@ public class AuthController {
             }
         }
 
-        // Cache parent id if parent
+        // Cache parent id if parent (must be approved by school admin)
         if ("parent".equalsIgnoreCase(user.getRole())) {
             Parent parent = parentDao.findByUserId(user.getId());
-            if (parent != null) {
-                session.setAttribute("parent_id", parent.getId());
-            } else {
+            if (parent == null) {
                 redirectAttributes.addFlashAttribute("error", "Parent profile not found. Please contact School Admin.");
                 session.invalidate();
-                return "redirect:" + loginBase;
+                return "redirect:" + loginBase + "?role=parent";
             }
+            if (!"APPROVED".equalsIgnoreCase(parent.getApprovalStatus())) {
+                String msg = "PENDING".equalsIgnoreCase(parent.getApprovalStatus())
+                        ? "Your parent account is awaiting School Administrator approval."
+                        : "Your parent account has been suspended by the School Administrator.";
+                redirectAttributes.addFlashAttribute("error", msg);
+                session.invalidate();
+                return "redirect:" + loginBase + "?role=parent";
+            }
+            session.setAttribute("parent_id", parent.getId());
         }
 
         redirectAttributes.addFlashAttribute("success", "Welcome back, " + user.getFullName() + "!");
@@ -322,6 +339,14 @@ public class AuthController {
         return "redirect:/login?role=admin";
     }
 
+    @GetMapping("/register/lookup")
+    @ResponseBody
+    public ResponseEntity<Map<String, Object>> lookupStudentByBarcode(
+            @RequestParam(value = "code", required = false) String code) {
+        Map<String, Object> res = collegeStudentService.lookupOfficialStudentByCode(code);
+        return ResponseEntity.ok(res);
+    }
+
     @PostMapping("/register/request-otp")
     @ResponseBody
     public ResponseEntity<Map<String, Object>> requestRegistrationOtp(@RequestBody Map<String, Object> payload) {
@@ -349,12 +374,13 @@ public class AuthController {
                                  @RequestParam("department") String department,
                                  @RequestParam("year_of_study") String yearOfStudy,
                                  @RequestParam("phone") String phone,
-                                 @RequestParam("verification_code") String verificationCode,
+                                 @RequestParam(value = "verification_code", required = false) String verificationCode,
                                  @RequestParam("password") String password,
                                  @RequestParam("confirm_password") String confirmPassword,
                                  RedirectAttributes redirectAttributes) {
 
-        String identifier = (usnOrStudentId != null && !usnOrStudentId.isBlank()) ? usnOrStudentId : rollNumber;
+        String rawId = (usnOrStudentId != null && !usnOrStudentId.isBlank()) ? usnOrStudentId : rollNumber;
+        String identifier = CollegeStudentService.cleanScannedCode(rawId);
         try {
             Map<String, Object> result = collegeStudentService.registerVerifiedStudent(
                     identifier, fullName, department, yearOfStudy, email, phone,
@@ -373,17 +399,70 @@ public class AuthController {
             }
 
             String createdUsername = String.valueOf(result.get("username"));
-            String usnStatus = String.valueOf(result.get("usn_status"));
-            String statusNote = "USN Pending".equalsIgnoreCase(usnStatus)
-                    ? " Status: USN Pending (you can submit your USN later inside the Student Portal)."
-                    : " USN Status: Verified.";
+            redirectAttributes.addFlashAttribute("registered_identifier", createdUsername);
             redirectAttributes.addFlashAttribute("success",
-                    "Student Registration complete! Sign in with username '" + createdUsername + "' or your official email." + statusNote);
+                    "Student Registration complete! Sign in with your Library Number ('" + createdUsername + "'), Full Name, or Official Email.");
             return "redirect:/login";
         } catch (Exception e) {
             redirectAttributes.addFlashAttribute("error", "Registration failed: " + e.getMessage());
             return "redirect:/register";
         }
+    }
+
+    // =========================================================================
+    // STUDENT MOBILE OTP PASSWORD RESET
+    // =========================================================================
+
+    private static String extractClientIp(HttpServletRequest request) {
+        if (request == null) return "unknown";
+        String cfIp = request.getHeader("CF-Connecting-IP");
+        if (cfIp != null && !cfIp.isBlank()) return cfIp.trim();
+        String xff = request.getHeader("X-Forwarded-For");
+        if (xff != null && !xff.isBlank()) {
+            int comma = xff.indexOf(',');
+            return (comma > 0 ? xff.substring(0, comma) : xff).trim();
+        }
+        return request.getRemoteAddr() != null ? request.getRemoteAddr() : "unknown";
+    }
+
+    private static ResponseEntity<Map<String, Object>> toJsonResponse(Map<String, Object> serviceResult) {
+        Map<String, Object> body = new LinkedHashMap<>(serviceResult);
+        int status = body.remove("status") instanceof Number n ? n.intValue() : 200;
+        return ResponseEntity.status(status).body(body);
+    }
+
+    @PostMapping("/forgot-password/send-otp")
+    @ResponseBody
+    public ResponseEntity<Map<String, Object>> sendForgotPasswordOtp(
+            @RequestBody Map<String, Object> payload,
+            HttpServletRequest request) {
+        String phone = str(payload.get("phone"));
+        String usn = str(payload.get("usn"));
+        String ip = extractClientIp(request);
+        return toJsonResponse(passwordResetService.sendResetOtp(phone, usn, ip));
+    }
+
+    @PostMapping("/forgot-password/verify-otp")
+    @ResponseBody
+    public ResponseEntity<Map<String, Object>> verifyForgotPasswordOtp(
+            @RequestBody Map<String, Object> payload) {
+        String phone = str(payload.get("phone"));
+        String accessToken = str(payload.get("access_token"));
+        return toJsonResponse(passwordResetService.verifyResetOtp(phone, accessToken));
+    }
+
+    @PostMapping("/forgot-password/reset")
+    @ResponseBody
+    public ResponseEntity<Map<String, Object>> resetPasswordWithToken(
+            @RequestBody Map<String, Object> payload) {
+        String token = str(payload.get("reset_token"));
+        Object rawNew = payload.get("new_password");
+        Object rawConfirm = payload.get("confirm_password");
+        return toJsonResponse(passwordResetService.completePasswordReset(
+                token,
+                rawNew != null ? rawNew.toString() : "",
+                rawConfirm != null ? rawConfirm.toString() : ""
+        ));
     }
 
     private static String str(Object o) {

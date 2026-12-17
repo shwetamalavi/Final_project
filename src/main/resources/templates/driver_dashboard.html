@@ -245,6 +245,19 @@
 
                             <div class="divider my-3"></div>
 
+                            <!-- Child Safety Confirmation Roster (School & PU trips only) -->
+                            <div th:if="${is_school_pu}" class="mb-3" id="driverSafetyRosterCard" style="background:#f8fafc;border:1px solid #cbd5e1;border-radius:10px;padding:12px;">
+                                <div class="d-flex align-items-center justify-content-between mb-2">
+                                    <strong style="font-size:0.9rem;color:#0f294a;">
+                                        <i class="fa-solid fa-child-reaching text-success me-1"></i> Student Boarding &amp; Drop-off Confirmation
+                                    </strong>
+                                    <button type="button" class="btn btn-sm btn-outline-secondary" onclick="loadDriverSafetyRoster()">Refresh</button>
+                                </div>
+                                <div id="driverSafetyRosterList" style="display:flex;flex-direction:column;gap:8px;max-height:260px;overflow-y:auto;">
+                                    <div class="text-muted small">Loading student roster...</div>
+                                </div>
+                            </div>
+
                             <!-- End Trip Action -->
                             <button type="button" class="btn btn-danger btn-block btn-lg btn-stop-trip-driver"
                                     th:data-trip-id="${active_trip.id}"
@@ -462,6 +475,85 @@
             }
         }
         window.startAssignedTrip = startAssignedTrip;
+
+        async function loadDriverSafetyRoster() {
+            const box = document.getElementById('driverSafetyRosterList');
+            if (!box || !window.ACTIVE_TRIP || !window.ACTIVE_TRIP.id) return;
+            try {
+                const res = await fetch('/driver/api/trip/' + window.ACTIVE_TRIP.id + '/students', { cache: 'no-store' });
+                const data = await res.json();
+                if (!data || !data.success) {
+                    box.innerHTML = '<div class="text-danger small">Could not load student roster.</div>';
+                    return;
+                }
+                const list = data.students || [];
+                if (list.length === 0) {
+                    box.innerHTML = '<div class="text-muted small">No students assigned to this route yet.</div>';
+                    return;
+                }
+                box.innerHTML = list.map(stu => {
+                    const st = stu.safety_status || 'NOT_BOARDED';
+                    let badge = '<span class="badge bg-secondary">Not Boarded</span>';
+                    let actionHtml = `<button type="button" class="btn btn-sm btn-success" onclick="confirmDriverSafety(${stu.student_id}, 'BOARDED', this)">Confirm Boarded</button>`;
+                    if (st === 'BOARDED') {
+                        badge = '<span class="badge bg-success">Boarded</span>';
+                        actionHtml = `<button type="button" class="btn btn-sm btn-primary" onclick="confirmDriverSafety(${stu.student_id}, 'DROPPED_OFF', this)">Confirm Drop-off</button>`;
+                    } else if (st === 'DROPPED_OFF') {
+                        badge = '<span class="badge bg-info text-dark">Dropped Off</span>';
+                        actionHtml = '<span class="small text-success fw-bold"><i class="fa-solid fa-check-double"></i> Completed</span>';
+                    }
+                    const esc = s => String(s || '').replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;');
+                    return `
+                        <div style="background:#fff;border:1px solid #e2e8f0;border-radius:8px;padding:8px 10px;display:flex;align-items:center;justify-content:space-between;gap:8px;flex-wrap:wrap;">
+                            <div>
+                                <div style="font-weight:700;font-size:0.88rem;color:#0f172a;">${esc(stu.student_name)} ${badge}</div>
+                                <div class="text-muted" style="font-size:0.75rem;">
+                                    ${esc(stu.grade_or_class || '')} ${esc(stu.section || '')} &bull;
+                                    Pickup: ${esc(stu.pickup_stop_name || '--')} &rarr; Drop: ${esc(stu.drop_stop_name || '--')}
+                                </div>
+                            </div>
+                            <div>${actionHtml}</div>
+                        </div>
+                    `;
+                }).join('');
+            } catch (e) {
+                box.innerHTML = '<div class="text-danger small">Error loading roster.</div>';
+            }
+        }
+
+        async function confirmDriverSafety(studentId, eventType, btnEl) {
+            if (!window.ACTIVE_TRIP || !window.ACTIVE_TRIP.id) return;
+            if (btnEl) btnEl.disabled = true;
+            const latText = document.getElementById('dispGpsLat') ? document.getElementById('dispGpsLat').textContent : '';
+            const lonText = document.getElementById('dispGpsLon') ? document.getElementById('dispGpsLon').textContent : '';
+            const lat = Number.isFinite(parseFloat(latText)) ? parseFloat(latText) : null;
+            const lon = Number.isFinite(parseFloat(lonText)) ? parseFloat(lonText) : null;
+
+            try {
+                const res = await fetch('/driver/api/trip/' + window.ACTIVE_TRIP.id + '/safety-event', {
+                    method: 'POST',
+                    headers: { 'Content-Type': 'application/json' },
+                    body: JSON.stringify({ student_id: studentId, event_type: eventType, latitude: lat, longitude: lon })
+                });
+                const data = await res.json();
+                if (!res.ok || !data.success) {
+                    alert(data.error || 'Could not confirm event.');
+                }
+                await loadDriverSafetyRoster();
+            } catch (err) {
+                alert('Network error confirming safety event.');
+            } finally {
+                if (btnEl) btnEl.disabled = false;
+            }
+        }
+
+        window.loadDriverSafetyRoster = loadDriverSafetyRoster;
+        window.confirmDriverSafety = confirmDriverSafety;
+        document.addEventListener('DOMContentLoaded', () => {
+            if (document.getElementById('driverSafetyRosterList')) {
+                loadDriverSafetyRoster();
+            }
+        });
         /*]]>*/
     </script>
     <script src="https://www.gstatic.com/firebasejs/10.14.1/firebase-app-compat.js"></script>

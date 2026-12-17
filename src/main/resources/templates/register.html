@@ -51,7 +51,7 @@
                 <div class="auth-form-side">
                     <div class="auth-header">
                         <h2>Student Registration</h2>
-                        <p>Verify your details against Official College Student Records using your USN or 1st-Year Temporary Student ID.</p>
+                        <p>Verify your details against Official College Student Records using your Library Number.</p>
                     </div>
 
                     <form method="POST" action="/register" class="auth-form" id="registerForm">
@@ -61,8 +61,8 @@
                                 <input type="text" id="full_name" name="full_name" class="form-control" th:value="${reg_full_name}" placeholder="Matches official record" required>
                             </div>
                             <div class="form-group col-half">
-                                <label for="usn_or_student_id"><i class="fa-solid fa-graduation-cap"></i> USN or Temporary Student ID *</label>
-                                <input type="text" id="usn_or_student_id" name="usn_or_student_id" class="form-control" th:value="${reg_identifier}" placeholder="e.g. 4PM23CS042 or PESITM-TMP-2026-0001" required>
+                                <label for="usn_or_student_id"><i class="fa-solid fa-graduation-cap"></i> Library Number *</label>
+                                <input type="text" id="usn_or_student_id" name="usn_or_student_id" class="form-control" th:value="${reg_identifier}" placeholder="e.g. LIB-2026-001" required>
                             </div>
                         </div>
 
@@ -103,29 +103,6 @@
                             <div class="form-group col-half">
                                 <label for="phone"><i class="fa-solid fa-phone"></i> Phone Number *</label>
                                 <input type="tel" id="phone" name="phone" class="form-control" th:value="${reg_phone}" placeholder="10-digit registered phone" required>
-                            </div>
-                        </div>
-
-                        <!-- Step 1: Secure Identity Verification against Official Student Records -->
-                        <div style="background: #f8fafc; border: 1px solid #cbd5e1; border-radius: 10px; padding: 0.85rem 1rem; margin: 0.5rem 0 0.85rem 0;">
-                            <div style="display: flex; justify-content: space-between; align-items: center; gap: 0.5rem; flex-wrap: wrap;">
-                                <span style="font-size: 0.84rem; font-weight: 600; color: #1e293b;">
-                                    <i class="fa-solid fa-shield-check text-primary"></i> Identity Verification Code *
-                                </span>
-                                <button type="button" id="btnSendVerificationCode" class="btn btn-sm btn-outline-primary" onclick="requestStudentOtp()">
-                                    <i class="fa-solid fa-paper-plane"></i> Verify Details &amp; Get Code
-                                </button>
-                            </div>
-                            <div id="otpStatusBox" style="display: none; margin-top: 0.55rem; font-size: 0.83rem;"></div>
-                            <div class="form-row" style="margin-top: 0.65rem; margin-bottom: 0;">
-                                <div class="form-group col-half" style="margin-bottom: 0;">
-                                    <label for="verification_code">One-Time Code / Admin PIN *</label>
-                                    <input type="text" id="verification_code" name="verification_code" class="form-control" placeholder="6-digit code" required>
-                                </div>
-                                <div class="form-group col-half" style="margin-bottom: 0;">
-                                    <label for="username">Preferred Username (Optional)</label>
-                                    <input type="text" id="username" name="username" class="form-control" th:value="${reg_username}" placeholder="Auto-generated if empty">
-                                </div>
                             </div>
                         </div>
 
@@ -178,41 +155,6 @@
                 input.type = 'password';
                 icon.classList.remove('fa-eye-slash');
                 icon.classList.add('fa-eye');
-            }
-        }
-
-        async function requestStudentOtp() {
-            const box = document.getElementById('otpStatusBox');
-            const payload = {
-                full_name: document.getElementById('full_name').value,
-                usn_or_student_id: document.getElementById('usn_or_student_id').value,
-                department: document.getElementById('department').value,
-                year_of_study: document.getElementById('year_of_study').value,
-                email: document.getElementById('email').value,
-                phone: document.getElementById('phone').value
-            };
-            box.style.display = 'block';
-            box.innerHTML = '<div class="alert alert-info" style="padding:0.45rem 0.7rem; margin:0;">Verifying details against official records...</div>';
-
-            try {
-                const resp = await fetch('/register/request-otp', {
-                    method: 'POST',
-                    headers: { 'Content-Type': 'application/json' },
-                    body: JSON.stringify(payload)
-                });
-                const data = await resp.json();
-                if (!resp.ok || !data.success) {
-                    box.innerHTML = `<div class="alert alert-danger" style="padding:0.45rem 0.7rem; margin:0;"></div>`;
-                    box.firstElementChild.textContent = data.error || 'Verification failed.';
-                    return;
-                }
-                const note = data.otp_preview
-                    ? `Verification code sent to ${data.masked_email}. Local Demo Code: ${data.otp_preview} (Status: ${data.usn_status})`
-                    : `Verification code sent to ${data.masked_email}. (Status: ${data.usn_status})`;
-                box.innerHTML = `<div class="alert alert-success" style="padding:0.45rem 0.7rem; margin:0;"></div>`;
-                box.firstElementChild.textContent = note;
-            } catch (err) {
-                box.innerHTML = '<div class="alert alert-danger" style="padding:0.45rem 0.7rem; margin:0;">Network error requesting verification code.</div>';
             }
         }
     </script>

@@ -6,6 +6,7 @@ public class OfficialCollegeStudent {
     private Integer id;
     private String studentId;
     private String usn;
+    private String libraryNumber;
     private String pendingUsn;
     private String fullName;
     private String department;
@@ -32,6 +33,9 @@ public class OfficialCollegeStudent {
 
     public String getUsn() { return usn; }
     public void setUsn(String usn) { this.usn = usn; }
+
+    public String getLibraryNumber() { return libraryNumber; }
+    public void setLibraryNumber(String libraryNumber) { this.libraryNumber = libraryNumber; }
 
     public String getPendingUsn() { return pendingUsn; }
     public void setPendingUsn(String pendingUsn) { this.pendingUsn = pendingUsn; }

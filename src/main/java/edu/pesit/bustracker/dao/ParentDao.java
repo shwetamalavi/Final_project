@@ -29,6 +29,16 @@ public class ParentDao {
         p.setUserId(rs.getInt("user_id"));
         p.setPhone(rs.getString("phone"));
         p.setAddress(rs.getString("address"));
+        try {
+            String ap = rs.getString("approval_status");
+            if (ap != null) p.setApprovalStatus(ap);
+            String sch = rs.getString("school_name");
+            if (sch != null && !sch.isBlank()) p.setSchoolName(sch);
+            p.setNotifyTripStarted(rs.getBoolean("notify_trip_started"));
+            p.setNotifyApproaching(rs.getBoolean("notify_approaching"));
+            p.setNotifyBoardingDropoff(rs.getBoolean("notify_boarding_dropoff"));
+            p.setNotifyDelayGps(rs.getBoolean("notify_delay_gps"));
+        } catch (Exception ignored) {}
         if (rs.getTimestamp("created_at") != null) {
             p.setCreatedAt(rs.getTimestamp("created_at").toLocalDateTime());
         }
@@ -61,6 +71,16 @@ public class ParentDao {
         m.setStudentGrade(rs.getString("student_grade"));
         m.setStudentSection(rs.getString("student_section"));
         m.setStudentPhone(rs.getString("student_phone"));
+        try {
+            String sn = rs.getString("school_name");
+            if (sn == null || sn.isBlank()) {
+                sn = "pu".equalsIgnoreCase(m.getStudentCategory()) ? "PES PU College" : "PES Vidya Mandir School";
+            }
+            m.setSchoolName(sn);
+            m.setStudentPhotoUrl(rs.getString("photo_url"));
+        } catch (Exception ignored) {
+            m.setSchoolName("pu".equalsIgnoreCase(m.getStudentCategory()) ? "PES PU College" : "PES Vidya Mandir School");
+        }
 
         m.setBusNumber(rs.getString("bus_number"));
         m.setBusName(rs.getString("bus_name"));
@@ -156,6 +176,8 @@ public class ParentDao {
                 s.grade_or_class AS student_grade,
                 s.section AS student_section,
                 s.phone AS student_phone,
+                s.school_name AS school_name,
+                s.photo_url AS photo_url,
                 b.bus_number,
                 b.bus_name,
                 b.category AS bus_category,
@@ -204,6 +226,8 @@ public class ParentDao {
                 s.grade_or_class AS student_grade,
                 s.section AS student_section,
                 s.phone AS student_phone,
+                s.school_name AS school_name,
+                s.photo_url AS photo_url,
                 b.bus_number,
                 b.bus_name,
                 b.category AS bus_category,
@@ -287,6 +311,35 @@ public class ParentDao {
         }
     }
 
+    @Transactional
+    public void updateApprovalStatus(int parentId, String approvalStatus) {
+        String clean = (approvalStatus != null && ("APPROVED".equalsIgnoreCase(approvalStatus)
+                || "PENDING".equalsIgnoreCase(approvalStatus)
+                || "SUSPENDED".equalsIgnoreCase(approvalStatus)))
+                ? approvalStatus.toUpperCase() : "APPROVED";
+        jdbcTemplate.update("UPDATE parents SET approval_status = ? WHERE id = ?", clean, parentId);
+        Integer userId = null;
+        try {
+            userId = jdbcTemplate.queryForObject("SELECT user_id FROM parents WHERE id = ?", Integer.class, parentId);
+        } catch (Exception ignored) {}
+        if (userId != null) {
+            boolean active = !"SUSPENDED".equals(clean);
+            jdbcTemplate.update("UPDATE users SET is_active = ? WHERE id = ?", active, userId);
+        }
+    }
+
+    public void updateNotificationPreferences(int parentId, boolean tripStarted, boolean approaching,
+                                              boolean boardingDropoff, boolean delayGps) {
+        jdbcTemplate.update("""
+            UPDATE parents
+            SET notify_trip_started = ?,
+                notify_approaching = ?,
+                notify_boarding_dropoff = ?,
+                notify_delay_gps = ?
+            WHERE id = ?
+        """, tripStarted, approaching, boardingDropoff, delayGps, parentId);
+    }
+
     public void deleteParent(int parentId) {
         Integer userId = jdbcTemplate.queryForObject("SELECT user_id FROM parents WHERE id = ?", Integer.class, parentId);
         if (userId != null) {
@@ -300,12 +353,30 @@ public class ParentDao {
                                   String pickupTime, String dropTime) {
         String pTime = (pickupTime != null && !pickupTime.isBlank()) ? pickupTime : "07:45 AM";
         String dTime = (dropTime != null && !dropTime.isBlank()) ? dropTime : "04:15 PM";
-        String sql = """
-            INSERT INTO parent_student_map
-            (parent_id, student_id, relationship, assigned_bus_id, assigned_route_id, pickup_stop_id, drop_stop_id, pickup_time, drop_time)
-            VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
-        """;
-        jdbcTemplate.update(sql, parentId, studentId, relationship, busId, routeId, pickupStopId, dropStopId, pTime, dTime);
+        String rel = (relationship != null && !relationship.isBlank()) ? relationship.trim() : "Parent";
+
+        List<Integer> existing = jdbcTemplate.query(
+                "SELECT id FROM parent_student_map WHERE parent_id = ? AND student_id = ? LIMIT 1",
+                (rs, rn) -> rs.getInt("id"), parentId, studentId);
+
+        if (!existing.isEmpty()) {
+            jdbcTemplate.update("""
+                UPDATE parent_student_map
+                SET relationship = ?, assigned_bus_id = COALESCE(?, assigned_bus_id),
+                    assigned_route_id = COALESCE(?, assigned_route_id),
+                    pickup_stop_id = COALESCE(?, pickup_stop_id),
+                    drop_stop_id = COALESCE(?, drop_stop_id),
+                    pickup_time = ?, drop_time = ?
+                WHERE id = ?
+            """, rel, busId, routeId, pickupStopId, dropStopId, pTime, dTime, existing.get(0));
+        } else {
+            String sql = """
+                INSERT INTO parent_student_map
+                (parent_id, student_id, relationship, assigned_bus_id, assigned_route_id, pickup_stop_id, drop_stop_id, pickup_time, drop_time)
+                VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
+            """;
+            jdbcTemplate.update(sql, parentId, studentId, rel, busId, routeId, pickupStopId, dropStopId, pTime, dTime);
+        }
         if (busId != null || routeId != null || pickupStopId != null || dropStopId != null) {
             jdbcTemplate.update("""
                 UPDATE students

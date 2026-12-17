@@ -31,6 +31,10 @@ build/
 
 ### VS Code ###
 .vscode/
+.env
+**/.env
+password.env
+**/password.env
 .transitx_worker.env
 .transitx_mail.env
 uploads/
